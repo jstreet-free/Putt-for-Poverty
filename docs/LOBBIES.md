@@ -233,7 +233,7 @@ automatically next time, rather than only living in the console.
 
 Storage rules (`storage.rules`) are unrelated to this feature but live in
 the same `firebase.json` now — deploy with
-`firebase deploy --only firestore:rules,firestore:indexes,storage:rules` if
+`firebase deploy --only firestore:rules,firestore:indexes,storage` if
 you've also changed those.
 
 **Env vars:** `CRON_SECRET` (Vercel) authorizes the daily
