@@ -3,6 +3,13 @@ import Stripe from 'stripe';
 import { verifyCaller } from './_lib/auth.js';
 import { db } from './_lib/firebaseAdmin.js';
 
+// Credits a paid Stripe Checkout session, exactly once.
+//
+// Every paid session gets a payments/{sessionId} record, written in the same
+// transaction as the credit, so a reload of the success page (or two tabs)
+// can never credit twice. A player who paid before an admin made them a
+// participant has no participants doc yet: their round is kept as
+// users/{uid}.pendingPaidRounds and moved over when they're made one.
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -14,40 +21,58 @@ export default async function handler(req: any, res: any) {
   }
 
   const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
+  if (!stripe) return res.status(500).json({ error: 'Stripe not configured' });
 
-  if (!stripe) return res.status(500).json({ error: "Stripe not configured" });
+  const { sessionId } = req.body || {};
+  if (typeof sessionId !== 'string' || !sessionId.startsWith('cs_')) {
+    return res.status(400).json({ error: 'sessionId is required.' });
+  }
 
-  const { sessionId } = req.body;
   try {
     const session = await stripe.checkout.sessions.retrieve(sessionId);
-    if (session.payment_status === 'paid') {
-      const userId = session.metadata?.userId;
-
-      // The session's metadata.userId was set from the caller's verified uid
-      // at checkout-session creation time — reject if it doesn't match the
-      // caller verifying it now, so nobody can credit another account.
-      if (!userId || userId !== caller.uid) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-
-      const userRef = db.collection('participants').doc(userId);
-      const doc = await userRef.get();
-
-      if (doc.exists) {
-        // Check if this session was already processed to avoid double counting
-        const processedSessions = doc.get('processedSessions') || [];
-        if (!processedSessions.includes(sessionId)) {
-          await userRef.update({
-            paidRounds: FieldValue.increment(1),
-            processedSessions: FieldValue.arrayUnion(sessionId),
-            updatedAt: new Date().toISOString()
-          });
-        }
-      }
-      res.status(200).json({ success: true });
-    } else {
-      res.status(400).json({ error: "Payment not completed" });
+    if (session.payment_status !== 'paid') {
+      return res.status(400).json({ error: 'Payment not completed' });
     }
+
+    // metadata.userId was set from the caller's verified uid when the session
+    // was created; reject a mismatch so nobody can credit another account.
+    const userId = session.metadata?.userId;
+    if (!userId || userId !== caller.uid) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    const paymentRef = db.collection('payments').doc(sessionId);
+    const participantRef = db.collection('participants').doc(userId);
+    const userRef = db.collection('users').doc(userId);
+
+    const credited = await db.runTransaction(async (tx) => {
+      const [paymentSnap, participantSnap] = await Promise.all([tx.get(paymentRef), tx.get(participantRef)]);
+      if (paymentSnap.exists) return false;
+      // Sessions credited before payments/ existed are listed here.
+      const legacy: string[] = participantSnap.get('processedSessions') || [];
+      if (legacy.includes(sessionId)) return false;
+
+      const now = new Date().toISOString();
+      tx.set(paymentRef, {
+        userId,
+        amount: session.amount_total ?? null,
+        currency: session.currency ?? null,
+        creditedTo: participantSnap.exists ? 'participant' : 'pending',
+        createdAt: now,
+      });
+      if (participantSnap.exists) {
+        tx.update(participantRef, {
+          paidRounds: FieldValue.increment(1),
+          processedSessions: FieldValue.arrayUnion(sessionId),
+          updatedAt: now,
+        });
+      } else {
+        tx.set(userRef, { pendingPaidRounds: FieldValue.increment(1), updatedAt: now }, { merge: true });
+      }
+      return true;
+    });
+
+    res.status(200).json({ success: true, credited });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

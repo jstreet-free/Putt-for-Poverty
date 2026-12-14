@@ -3,9 +3,10 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   collection, query, orderBy, limit,
   startAfter, getDocs, documentId,
-  doc, getDoc, setDoc, updateDoc, deleteDoc,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch,
   QueryDocumentSnapshot, DocumentData,
 } from 'firebase/firestore';
+import { setUserRole } from '../lib/adminRoles';
 import {
   Search, Users, X, Mail, MapPin, Trophy, FileCheck,
   FileX, ExternalLink, Loader2, ChevronDown, Calendar, UserPlus, CheckCircle,
@@ -117,23 +118,27 @@ export function AdminUsers() {
   const handleMakeParticipant = async (u: AdminParticipant) => {
     setMakingParticipant(prev => ({ ...prev, [u.id]: 'loading' }));
     try {
-      const partRef = doc(db, 'participants', u.id);
-      await setDoc(partRef, {
+      // Public fields only: participant docs are publicly listed. Email,
+      // location and membership proof stay on the private users doc.
+      // Rounds the player paid for before this (pendingPaidRounds, set by
+      // /api/verify-payment) become their first paid rounds.
+      const userRef = doc(db, 'users', u.id);
+      const pending = (await getDoc(userRef)).data()?.pendingPaidRounds || 0;
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'participants', u.id), {
         userId: u.id,
         name: u.name || '',
-        email: u.email || '',
-        emailLower: u.emailLower || u.email?.toLowerCase() || '',
         golfClub: u.golfClub || '',
         course: u.course || '',
         handicap: u.handicap ?? 0,
-        location: u.location ? { label: u.location.label || '', lat: (u.location as any)?.lat ?? 0, lng: (u.location as any)?.lng ?? 0 } : { label: '' },
-        role: 'user',
-        paidRounds: 0,
+        avatarUrl: u.avatarUrl || '',
+        role: u.role === 'admin' ? 'admin' : 'user',
+        paidRounds: pending,
         usedRounds: 0,
-        membershipProofUrl: u.membershipProofUrl || '',
-        membershipProofFileName: u.membershipProofFileName || '',
         updatedAt: new Date().toISOString(),
       }, { merge: true });
+      if (pending) batch.update(userRef, { pendingPaidRounds: 0 });
+      await batch.commit();
 
       setUsers(prev => prev.map(x => x.id === u.id ? { ...x, isParticipant: true } : x));
       if (selectedUser?.id === u.id) {
@@ -173,7 +178,8 @@ export function AdminUsers() {
       };
       await updateDoc(doc(db, 'users', selectedUser.id), updates);
       if (selectedUser.isParticipant) {
-        await updateDoc(doc(db, 'participants', selectedUser.id), updates);
+        const { email, emailLower, ...publicUpdates } = updates;
+        await updateDoc(doc(db, 'participants', selectedUser.id), publicUpdates);
       }
       const merged = { ...selectedUser, ...updates };
       setUsers((prev) => prev.map((x) => (x.id === selectedUser.id ? merged : x)));
@@ -191,7 +197,7 @@ export function AdminUsers() {
     if (!confirm(`Make ${u.name || u.email} ${newRole === 'admin' ? 'an admin' : 'a regular user'}?`)) return;
     setRowBusy((prev) => ({ ...prev, [u.id]: true }));
     try {
-      await setDoc(doc(db, 'users', u.id), { role: newRole }, { merge: true });
+      await setUserRole(u.id, newRole);
       const merged = { ...u, role: newRole };
       setUsers((prev) => prev.map((x) => (x.id === u.id ? merged : x)));
       if (selectedUser?.id === u.id) setSelectedUser(merged);

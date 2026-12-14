@@ -16,6 +16,7 @@ import {
   lobbyStartMs, startLobby, subscribeToLobby, updateLobby,
 } from '../lib/lobbyService';
 import { LiveLobbyView } from '../components/lobby/LiveLobbyView';
+import { PushPrompt } from '../components/lobby/PushPrompt';
 import { draftFromCourse, HostParPanel, ParEditor } from '../components/lobby/ParEditor';
 import { MyParPanel } from '../components/lobby/MyParPanel';
 import { PlayerParsAdmin } from '../components/lobby/PlayerParsAdmin';
@@ -322,7 +323,7 @@ function LobbyCard({ lobby, memberCount, memberPreview, isMine, onOpen }: {
               <span className="text-xl font-black">{d ? d.getDate() : '?'}</span>
             </div>
             <div className="min-w-0">
-              <h3 className="font-black text-slate-900 text-xl leading-tight truncate">{lobby.name}</h3>
+              <h3 className="font-black text-slate-900 text-xl leading-tight line-clamp-2 break-words">{lobby.name}</h3>
               <p className="text-xs text-slate-400 font-bold">{d ? formatTime(d) : ''} · {lobby.holes || 18} holes</p>
             </div>
           </div>
@@ -1044,6 +1045,10 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
             <AlertTriangle size={24} className="mx-auto text-slate-300" />
             <p className="text-sm font-bold text-slate-500">This lobby expired before the host started it. No credits were charged.</p>
           </div>
+        )}
+
+        {myMember && (lobby.status === 'scheduled' || lobby.status === 'live') && (
+          <PushPrompt uid={user.uid} />
         )}
 
         {/* --- Live: the event view --- */}

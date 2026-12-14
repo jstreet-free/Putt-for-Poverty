@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, orderBy } from 'firebase/firestore';
+import { setUserRole } from '../lib/adminRoles';
 import { Participant, Sponsor } from '../types';
 import {
   Users, Trophy, MapPin, Plus, Trash2, Edit2, ShieldCheck, CreditCard, Layout, ArrowRight,
@@ -54,7 +55,7 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
     const newRole = p.role === 'admin' ? 'user' : 'admin';
     if (!confirm(`Make ${p.name} ${newRole === 'admin' ? 'an admin' : 'a regular user'}?`)) return;
     try {
-      await setDoc(doc(db, 'users', p.id), { role: newRole }, { merge: true });
+      await setUserRole(p.id, newRole);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `users/${p.id}`);
     }

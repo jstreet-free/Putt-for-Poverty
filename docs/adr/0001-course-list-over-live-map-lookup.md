@@ -1,0 +1,8 @@
+# Courses come from a saved Course List, not live map lookups
+
+The club finder used to ask public OpenStreetMap Overpass servers for the course and its pars every time a player needed them. Those servers are free, rate-limited and ban callers: in December 2026 every endpoint the app used refused or timed out. So a player's or team's par now always comes from a **Course** in the charity's own **Course List**. The map lookup only *adds* a course to that list, once, through our server. Players can add an unchecked course on the day and use it straight away, and an admin checks it afterwards. We rejected a paid course-data API because of the cost for a charity that plays a handful of known courses, and we rejected hand-typed pars without a course because nobody can check them afterwards.
+
+## Consequences
+
+- Don't "simplify" this back to looking up the map on every visit. The live lookup is what broke.
+- Vercel's free plan allows 12 functions and `/api` already has 12, so the server-side lookup has to share an existing function.

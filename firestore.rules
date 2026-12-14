@@ -17,7 +17,7 @@ service cloud.firestore {
     function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
     function isAdmin() {
       return isSignedIn() &&
-             (request.auth.token.email == 'jstreet@freeatlast.st' ||
+             ((request.auth.token.email == 'jstreet@freeatlast.st' && request.auth.token.email_verified == true) ||
               (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
               (exists(/databases/$(database)/documents/participants/$(request.auth.uid)) &&
@@ -40,11 +40,17 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdmin();
       allow list: if isAdmin();
-      allow create: if isOwner(userId);
-    
+      // A user can create and edit their own record, but never give
+      // themselves a role, a status, or credits paid before they were a
+      // participant (pendingPaidRounds, written only by /api/verify-payment).
+      allow create: if isOwner(userId) &&
+                    incoming().get('role', 'user') == 'user' &&
+                    incoming().get('status', 'active') == 'active' &&
+                    !incoming().keys().hasAny(['pendingPaidRounds', 'processedSessions']);
+
       allow update: if isAdmin() ||
                     (isOwner(userId) &&
-                     !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status']));
+                     !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'pendingPaidRounds', 'processedSessions']));
     
       allow delete: if isAdmin();
 
@@ -81,25 +87,24 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if true;
 
+      // Participant records are publicly listed (leaderboard, lobby rosters),
+      // so they hold public fields only. Email, home location and membership
+      // proof live on users/{uid}, which only the owner and admins can read.
       allow create: if isAdmin() ||
                      (isOwner(userId) &&
                      isValidId(userId) &&
                      isValidParticipant(incoming()) &&
+                     incoming().keys().hasOnly(['userId', 'name', 'golfClub', 'course', 'handicap', 'avatarUrl', 'updatedAt', 'paidRounds', 'usedRounds', 'role']) &&
                      incoming().userId == userId &&
                      incoming().get('paidRounds', 0) == 0 &&
                      incoming().get('usedRounds', 0) == 0 &&
                      incoming().get('role', 'user') == 'user');
 
       allow update: if isAdmin() || (isOwner(userId) &&
-                     isValidParticipant(incoming()) && (
-                       (incoming().diff(existing()).affectedKeys().hasOnly([
-                         'location', 'updatedAt', 'name', 'golfClub', 'course', 'handicap',
-                         'email', 'emailLower', 'membershipProofUrl', 'membershipProofFileName',
-                         'membershipProofUploadedAt', 'avatarUrl'
-                       ])) ||
-                       (incoming().diff(existing()).affectedKeys().hasOnly(['score', 'updatedAt']) &&
-                        incoming().score is number && incoming().score >= 0 && incoming().score <= 100)
-                     ));
+                     isValidParticipant(incoming()) &&
+                     incoming().diff(existing()).affectedKeys().hasOnly([
+                       'updatedAt', 'name', 'golfClub', 'course', 'handicap', 'avatarUrl'
+                     ]));
 
       allow delete: if isAdmin();
 
@@ -118,21 +123,21 @@ service cloud.firestore {
 
     match /scores/{scoreId} {
       allow read: if true;
-      allow create: if isSignedIn() &&
-                    isValidId(scoreId) &&
-                    incoming().participantId == request.auth.uid &&
-                    incoming().points is number &&
-                    incoming().points >= 0 &&
-                    incoming().points <= 100;
-      allow update, delete: if isAdmin();
+      // Scores are entered and moderated by admins only (Admin > Score
+      // Moderation). Players score through lobbies, which the server checks.
+      allow write: if isAdmin();
     }
 
     // --- Analytics (Daily App Usage tab) ---
     // Write is open to everyone (including logged-out visitors) since
     // that's who's being counted; read stays admin-only via the default rule.
     match /dailyAppStats/{day} {
-      allow write: if incoming().date is string &&
-                   incoming().totalVisits is number;
+      allow create: if incoming().date == day &&
+                    incoming().totalVisits == 1 &&
+                    incoming().keys().hasOnly(['date', 'totalVisits', 'roleBreakdown', 'pageViews', 'updatedAt']);
+      allow update: if incoming().date == day &&
+                    incoming().totalVisits == existing().totalVisits + 1 &&
+                    incoming().keys().hasOnly(['date', 'totalVisits', 'roleBreakdown', 'pageViews', 'updatedAt']);
     }
 
     // --- Content & communication (Content & Newsletter tab) ---
@@ -158,6 +163,18 @@ service cloud.firestore {
     // --- Warnings / moderation log (Warnings & Alerts tab) ---
     match /warnings/{id} {
       allow write: if isAdmin();
+    }
+
+    // --- Push notifications ---
+    // One doc per device, keyed by its FCM token, owned by whoever signed in
+    // on it last, so a phone that changes hands stops getting the previous
+    // account's notifications. Tokens are unguessable and clients can never
+    // read this collection; only the server, sending pushes, does.
+    match /pushTokens/{token} {
+      allow create, update: if isSignedIn() &&
+                            incoming().keys().hasOnly(['uid', 'updatedAt']) &&
+                            incoming().uid == request.auth.uid &&
+                            incoming().updatedAt == request.time;
     }
 
     // --- Lobbies ---

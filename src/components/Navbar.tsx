@@ -38,7 +38,7 @@ export function Navbar({ user, userDoc, participant }: { user: any, userDoc: any
     ...(user ? [{ name: 'My Rounds', path: '/my-rounds', icon: History }] : []),
   ];
 
-  const isAdmin = userDoc?.role === 'admin' || user?.email === 'admin@gmail.com';
+  const isAdmin = userDoc?.role === 'admin';
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-md border-b border-slate-200">

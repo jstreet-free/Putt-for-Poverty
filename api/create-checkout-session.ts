@@ -18,6 +18,11 @@ export default async function handler(req: any, res: any) {
     return res.status(500).json({ error: "Stripe not configured" });
   }
 
+  // Where Stripe sends the player back to. APP_URL if set, otherwise the
+  // site the request came from, so a missing APP_URL can't send players
+  // to localhost after paying.
+  const siteUrl = process.env.APP_URL || req.headers?.origin || 'http://localhost:3000';
+
   try {
     const userId = caller.uid;
     const userEmail = caller.email;
@@ -38,15 +43,15 @@ export default async function handler(req: any, res: any) {
         },
       ],
       mode: "payment",
-      success_url: `${process.env.APP_URL || 'http://localhost:3000'}/register?success=true&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${process.env.APP_URL || 'http://localhost:3000'}/register?canceled=true`,
+      success_url: `${siteUrl}/register?success=true&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${siteUrl}/register?canceled=true`,
       metadata: {
         userId,
       },
       ...(userEmail ? { customer_email: userEmail } : {}),
     });
 
-    res.status(200).json({ id: session.id });
+    res.status(200).json({ id: session.id, url: session.url });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

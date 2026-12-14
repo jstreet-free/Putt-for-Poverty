@@ -5,11 +5,16 @@ import { HttpError } from './http.js';
 // 'live' — this is how a single credit is stopped from being used to join
 // many lobbies. Reads the user's own membership index rather than querying
 // lobbies directly, so it stays cheap regardless of how many lobbies exist.
-export async function getActiveLobbyId(uid: string): Promise<string | null> {
-  const membershipsSnap = await db.collection('users').doc(uid).collection('lobbyMemberships').get();
+//
+// Pass the transaction when the answer decides a write in that same
+// transaction, so two joins sent at the same moment can't both pass.
+export async function getActiveLobbyId(uid: string, tx?: FirebaseFirestore.Transaction): Promise<string | null> {
+  const membershipsRef = db.collection('users').doc(uid).collection('lobbyMemberships');
+  const membershipsSnap = tx ? await tx.get(membershipsRef) : await membershipsRef.get();
 
   for (const membership of membershipsSnap.docs) {
-    const lobbySnap = await db.collection('lobbies').doc(membership.id).get();
+    const lobbyRef = db.collection('lobbies').doc(membership.id);
+    const lobbySnap = tx ? await tx.get(lobbyRef) : await lobbyRef.get();
     if (!lobbySnap.exists) continue;
     const status = lobbySnap.data()?.status;
     if (status === 'scheduled' || status === 'live') {
@@ -47,16 +52,16 @@ export async function addPlayerToLobby(
 ): Promise<{ alreadyMember: boolean; charged: boolean }> {
   const self = addedBy === 'self';
 
-  const activeLobbyId = await getActiveLobbyId(uid);
-  if (activeLobbyId && activeLobbyId !== lobbyId) {
-    throw new HttpError(409, self ? "You're already in an active lobby." : 'That player is already in another active lobby.');
-  }
-
   const lobbyRef = db.collection('lobbies').doc(lobbyId);
   const memberRef = lobbyRef.collection('members').doc(uid);
   const participantRef = db.collection('participants').doc(uid);
 
   return db.runTransaction(async (tx) => {
+    const activeLobbyId = await getActiveLobbyId(uid, tx);
+    if (activeLobbyId && activeLobbyId !== lobbyId) {
+      throw new HttpError(409, self ? "You're already in an active lobby." : 'That player is already in another active lobby.');
+    }
+
     const [lobbySnap, memberSnap, participantSnap] = await Promise.all([
       tx.get(lobbyRef),
       tx.get(memberRef),

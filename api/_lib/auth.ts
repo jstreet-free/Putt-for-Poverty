@@ -3,6 +3,7 @@ import { getAuth } from 'firebase-admin/auth';
 export interface VerifiedCaller {
   uid: string;
   email: string | null;
+  emailVerified: boolean;
 }
 
 // Verifies the Firebase ID token sent by the client and returns the caller's
@@ -18,7 +19,7 @@ export async function verifyCaller(req: any): Promise<VerifiedCaller | null> {
 
   try {
     const decoded = await getAuth().verifyIdToken(idToken);
-    return { uid: decoded.uid, email: decoded.email || null };
+    return { uid: decoded.uid, email: decoded.email || null, emailVerified: decoded.email_verified === true };
   } catch {
     return null;
   }

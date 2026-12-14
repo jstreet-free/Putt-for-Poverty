@@ -9,7 +9,8 @@ const SPECIAL_ADMIN_EMAIL = 'jstreet@freeatlast.st';
 
 export async function isAdminCaller(caller: VerifiedCaller | null): Promise<boolean> {
   if (!caller) return false;
-  if (caller.email === SPECIAL_ADMIN_EMAIL) return true;
+  // Only once the address is verified, or anyone could sign up with it.
+  if (caller.email === SPECIAL_ADMIN_EMAIL && caller.emailVerified) return true;
 
   const [participantSnap, userSnap] = await Promise.all([
     db.collection('participants').doc(caller.uid).get(),
