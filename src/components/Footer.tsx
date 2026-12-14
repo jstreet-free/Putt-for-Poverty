@@ -1,10 +1,9 @@
-import { Mail, Phone, MapPin, Trophy, Instagram, Facebook } from 'lucide-react';
+import { Mail, MapPin, Trophy, Instagram, Facebook } from 'lucide-react';
 
 // Placeholder contact details / staff list — replace with the real
 // free@last / Putt for Poverty contacts before shipping.
 const CONTACT = {
   email: 'events@freeatlast.org.uk',
-  phone: '+44 121 000 0000',
   address: 'free@last, Nechells, Birmingham, UK',
 };
 
@@ -46,12 +45,6 @@ export function Footer() {
                 <Mail size={16} className="text-emerald-500 shrink-0" />
                 <a href={`mailto:${CONTACT.email}`} className="hover:text-white transition-colors">
                   {CONTACT.email}
-                </a>
-              </li>
-              <li className="flex items-center gap-3">
-                <Phone size={16} className="text-emerald-500 shrink-0" />
-                <a href={`tel:${CONTACT.phone.replace(/\s/g, '')}`} className="hover:text-white transition-colors">
-                  {CONTACT.phone}
                 </a>
               </li>
               <li className="flex items-start gap-3">

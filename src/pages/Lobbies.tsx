@@ -323,7 +323,7 @@ function LobbyCard({ lobby, memberCount, memberPreview, isMine, onOpen }: {
               <span className="text-xl font-black">{d ? d.getDate() : '?'}</span>
             </div>
             <div className="min-w-0">
-              <h3 className="font-black text-slate-900 text-xl leading-tight truncate">{lobby.name}</h3>
+              <h3 className="font-black text-slate-900 text-xl leading-tight line-clamp-2 break-words">{lobby.name}</h3>
               <p className="text-xs text-slate-400 font-bold">{d ? formatTime(d) : ''} · {lobby.holes || 18} holes</p>
             </div>
           </div>

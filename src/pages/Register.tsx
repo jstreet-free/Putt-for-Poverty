@@ -3,7 +3,6 @@ import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
 import { doc, writeBatch, setDoc, getDoc, onSnapshot, collection, query, where, orderBy, limit } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '../lib/firebase';
-import { loadStripe } from '@stripe/stripe-js';
 import {
   UserCircle, MapPin, Trophy, CreditCard, CheckCircle, Flag, Loader2, XCircle, ShieldCheck,
   Upload, FileCheck, ExternalLink, Camera, History, Users, Calendar,
@@ -14,10 +13,6 @@ import { PlaceAutocomplete } from '../components/PlaceAutocomplete';
 import { getMyLobbies } from '../lib/lobbyService';
 import { HistoryEntry, Lobby, ScoreEntry } from '../types';
 import { formatToPar } from '../lib/lobbyScoring';
-
-const stripePromise = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY 
-  ? loadStripe(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY) 
-  : null;
 
 export function Register({ user, participant }: { user: any, participant: any }) {
   const navigate = useNavigate();
@@ -50,19 +45,27 @@ export function Register({ user, participant }: { user: any, participant: any })
   });
   const [coords, setCoords] = useState<{lat: number, lng: number} | null>(null);
 
+  // Rounds paid for before an admin made this player a participant; they
+  // move onto the participant record when that happens.
+  const [pendingPaidRounds, setPendingPaidRounds] = useState(0);
+
+  // The form is filled from the private users doc (the only place the home
+  // location is kept), with the public participant doc as a fallback for
+  // players registered before that split.
   useEffect(() => {
     const loadDraftProfile = async () => {
-      if (!user || participant) return;
+      if (!user) return;
       try {
         const snap = await getDoc(doc(db, 'users', user.uid));
         if (snap.exists()) {
           const d = snap.data();
+          setPendingPaidRounds(d.pendingPaidRounds || 0);
           setFormData({
-            name: d.name || user.displayName || '',
-            golfClub: d.golfClub || '',
-            course: d.course || '',
-            handicap: d.handicap ?? 18,
-            locationLabel: d.location?.label || '',
+            name: d.name || participant?.name || user.displayName || '',
+            golfClub: d.golfClub || participant?.golfClub || '',
+            course: d.course || participant?.course || '',
+            handicap: d.handicap ?? participant?.handicap ?? 18,
+            locationLabel: d.location?.label || participant?.location?.label || '',
           });
           if (d.location?.lat && d.location?.lng) {
             setCoords({ lat: d.location.lat, lng: d.location.lng });
@@ -74,7 +77,7 @@ export function Register({ user, participant }: { user: any, participant: any })
       }
     };
     loadDraftProfile();
-  }, [user]);
+  }, [user, !!participant]);
 
   useEffect(() => {
     if (!user) return;
@@ -157,19 +160,6 @@ export function Register({ user, participant }: { user: any, participant: any })
   }, [searchParams]);
 
   useEffect(() => {
-    if (participant) {
-      setFormData({
-        name: participant.name,
-        golfClub: participant.golfClub,
-        course: participant.course || '',
-        handicap: participant.handicap,
-        locationLabel: participant.location?.label || '',
-      });
-      if (participant.location?.lat && participant.location?.lng) {
-        setCoords({ lat: participant.location.lat, lng: participant.location.lng });
-        setGeocodingStatus('found');
-      }
-    }
   }, [participant]);
 
   const handlePlaceSelect = (place: { lat: number; lng: number; label: string } | null) => {
@@ -252,11 +242,12 @@ export function Register({ user, participant }: { user: any, participant: any })
       });
 
       const session = await response.json();
-      const stripe = await stripePromise;
-      
-      if (stripe && session.id) {
-        await (stripe as any).redirectToCheckout({ sessionId: session.id });
+      // Stripe.js no longer offers redirectToCheckout; Checkout is opened by
+      // going to the session's own URL.
+      if (!response.ok || !session.url) {
+        throw new Error(session.error || 'Could not start the payment.');
       }
+      window.location.assign(session.url);
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
       setIsPaying(false);
@@ -297,9 +288,16 @@ export function Register({ user, participant }: { user: any, participant: any })
 
       // If this user has already paid (participant doc exists), keep their
       // participant record in sync too, so leaderboard/admin views reflect edits.
+      // (Public fields only: participant docs are publicly listed.)
       if (participant) {
         const partRef = doc(db, 'participants', user.uid);
-        batch.set(partRef, profileFields, { merge: true });
+        batch.set(partRef, {
+          name: profileFields.name,
+          golfClub: profileFields.golfClub,
+          course: profileFields.course,
+          handicap: profileFields.handicap,
+          updatedAt: profileFields.updatedAt,
+        }, { merge: true });
       }
 
       await batch.commit();
@@ -332,9 +330,6 @@ export function Register({ user, participant }: { user: any, participant: any })
 
       const batch = writeBatch(db);
       batch.set(doc(db, 'users', user.uid), membershipFields, { merge: true });
-      if (participant) {
-        batch.set(doc(db, 'participants', user.uid), membershipFields, { merge: true });
-      }
       await batch.commit();
 
       setMembershipStatus('success');
@@ -656,18 +651,23 @@ export function Register({ user, participant }: { user: any, participant: any })
             <div className="space-y-1 relative z-10">
               <div className="text-sm font-bold uppercase tracking-widest opacity-80">Rounds Available</div>
               <div className="text-5xl font-black">
-                {participant?.paidRounds || 0}
+                {Math.max(0, (participant?.paidRounds || 0) - (participant?.usedRounds || 0))}
               </div>
-              <p className="text-[10px] font-bold opacity-70">Used: {participant?.usedRounds || 0}</p>
+              <p className="text-[10px] font-bold opacity-70">Paid: {participant?.paidRounds || 0} · Used: {participant?.usedRounds || 0}</p>
+              {pendingPaidRounds > 0 && (
+                <p className="text-[10px] font-bold text-emerald-100">
+                  +{pendingPaidRounds} paid, added once the organiser confirms your registration
+                </p>
+              )}
             </div>
 
             <div className="space-y-4 relative z-10">
               {participant?.paidRounds > participant?.usedRounds ? (
                 <button 
-                  onClick={() => navigate('/upload')}
+                  onClick={() => navigate('/lobbies')}
                   className="w-full bg-white text-emerald-900 p-4 rounded-xl font-black text-sm flex items-center justify-center gap-2 hover:bg-emerald-50 transition-colors"
                 >
-                  UPLOAD SCORE
+                  PLAY IN A LOBBY
                   <Trophy size={18} />
                 </button>
               ) : (

@@ -182,7 +182,31 @@ test('a client cannot change usedRounds on their own participant doc', async () 
   }));
 });
 
-test('a client CAN still update their own score (control)', async () => {
+test('a client cannot set their own leaderboard score', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'participants/' + PLAYER), {
+      userId: PLAYER, name: 'Player', golfClub: 'Test Club', handicap: 18, paidRounds: 5, usedRounds: 1,
+    });
+  });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'participants/' + PLAYER), {
+    score: 42, updatedAt: new Date().toISOString(),
+  }));
+});
+
+test('a client cannot put private details on their public participant doc', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'participants/' + PLAYER), {
+      userId: PLAYER, name: 'Player', golfClub: 'Test Club', handicap: 18, paidRounds: 5, usedRounds: 1,
+    });
+  });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'participants/' + PLAYER), {
+    email: 'me@example.com', updatedAt: new Date().toISOString(),
+  }));
+});
+
+test('a client CAN update their own public profile fields (control)', async () => {
   await seed(async (db) => {
     await setDoc(doc(db, 'participants/' + PLAYER), {
       userId: PLAYER, name: 'Player', golfClub: 'Test Club', handicap: 18, paidRounds: 5, usedRounds: 1,
@@ -190,8 +214,49 @@ test('a client CAN still update their own score (control)', async () => {
   });
   const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
   await assertSucceeds(updateDoc(doc(asPlayer, 'participants/' + PLAYER), {
-    score: 42, updatedAt: new Date().toISOString(),
+    name: 'New Name', handicap: 12, updatedAt: new Date().toISOString(),
   }));
+});
+
+test('a signed-in player cannot submit a leaderboard score', async () => {
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'scores/s1'), {
+    participantId: PLAYER, name: 'Player', points: 100, golfClub: 'Test Club', submittedAt: serverTimestamp(),
+  }));
+});
+
+test('a new user cannot create their own users doc as an admin', async () => {
+  const asNew = testEnv.authenticatedContext('newcomer').firestore();
+  await assertFails(setDoc(doc(asNew, 'users/newcomer'), { uid: 'newcomer', role: 'admin' }));
+});
+
+test('a new user CAN create their own users doc as a user (control)', async () => {
+  const asNew = testEnv.authenticatedContext('newcomer').firestore();
+  await assertSucceeds(setDoc(doc(asNew, 'users/newcomer'), { uid: 'newcomer', role: 'user' }));
+});
+
+test('a user cannot give themselves pending paid rounds', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/' + PLAYER), { uid: PLAYER, role: 'user' });
+  });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { pendingPaidRounds: 5 }));
+});
+
+test('the organiser email is not admin until it is verified', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/' + PLAYER), { uid: PLAYER, role: 'user' });
+  });
+  const unverified = testEnv.authenticatedContext('claimer', { email: 'jstreet@freeatlast.st', email_verified: false }).firestore();
+  await assertFails(getDoc(doc(unverified, 'users/' + PLAYER)));
+  const verified = testEnv.authenticatedContext('organiser', { email: 'jstreet@freeatlast.st', email_verified: true }).firestore();
+  await assertSucceeds(getDoc(doc(verified, 'users/' + PLAYER)));
+});
+
+test('a visitor cannot inflate the visit counter', async () => {
+  const anon = testEnv.unauthenticatedContext().firestore();
+  await assertFails(setDoc(doc(anon, 'dailyAppStats/2026-12-14'), { date: '2026-12-14', totalVisits: 999999 }));
+  await assertSucceeds(setDoc(doc(anon, 'dailyAppStats/2026-12-14'), { date: '2026-12-14', totalVisits: 1 }));
 });
 
 test('a signed-in user CAN register their device for push (control)', async () => {

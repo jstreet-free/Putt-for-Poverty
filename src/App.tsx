@@ -12,7 +12,6 @@ import { Lobbies } from './pages/Lobbies';
 import { MyRounds } from './pages/MyRounds';
 import { MapPage } from './pages/MapPage';
 import { Rules } from './pages/Rules';
-import { ScoreUpload } from './pages/ScoreUpload';
 import { Admin } from './pages/Admin';
 import { motion, AnimatePresence } from 'motion/react';
 import { Login } from './pages/Login';
@@ -106,7 +105,7 @@ export default function App() {
             <Route path="/map" element={<MapPage user={user} />} />
             <Route
               path="/lobbies"
-              element={<Lobbies user={user} participant={participant} isAdmin={!!user && (userDoc?.role === 'admin' || user.email === 'admin@gmail.com')} />}
+              element={<Lobbies user={user} participant={participant} isAdmin={!!user && (userDoc?.role === 'admin')} />}
             />
             <Route
               path="/my-rounds"
@@ -117,13 +116,10 @@ export default function App() {
               path="/register" 
               element={user ? <Register user={user} participant={participant} /> : <Navigate to="/login" state={{ from: '/register' }} />} 
             />
-            <Route path="/admin/users" element={(user && (userDoc?.role === 'admin' || user.email === 'admin@gmail.com')) ? <AdminUsers /> : <Navigate to="/" />} />
-            <Route path="/admin" element={(user && (userDoc?.role === 'admin' || user.email === 'admin@gmail.com')) ? <Admin user={user} participant={participant} /> : <Navigate to="/" />} />
+            <Route path="/admin/users" element={(user && (userDoc?.role === 'admin')) ? <AdminUsers /> : <Navigate to="/" />} />
+            <Route path="/admin" element={(user && (userDoc?.role === 'admin')) ? <Admin user={user} participant={participant} /> : <Navigate to="/" />} />
             <Route path="/login" element={<Login user={user} />} />
-            <Route 
-              path="/upload" 
-              element={user && (participant?.paidRounds > participant?.usedRounds) ? <ScoreUpload user={user} participant={participant} /> : <Navigate to="/register" />} 
-            />
+            <Route path="/upload" element={<Navigate to="/lobbies" />} />
           </Routes>
         </AnimatePresence>
       </main>
