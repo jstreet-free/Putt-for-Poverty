@@ -1,6 +1,6 @@
 import { verifyCaller } from '../auth.js';
 import { db, FieldValue, isAdminCaller } from '../admin.js';
-import { HttpError, sendError } from '../http.js';
+import { HttpError, jsonAction } from '../http.js';
 import { isTeamFormat, scramblePlayingHandicap, TEAM_FORMATS } from '../teamScoring.js';
 
 // Team actions for a team lobby (lobby.format other than 'individual').
@@ -41,12 +41,7 @@ function teamName(value: unknown): string {
   return name;
 }
 
-function wrap(fn: (req: any) => Promise<unknown>) {
-  return async (req: any, res: any) => {
-    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-    try { res.status(200).json(await fn(req)); } catch (err) { sendError(res, err); }
-  };
-}
+const wrap = jsonAction;
 
 export const teamCreate = wrap(async (req) => {
   const { caller, lobbyRef, lobby, admin } = await context(req);

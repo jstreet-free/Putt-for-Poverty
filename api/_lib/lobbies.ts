@@ -34,6 +34,9 @@ export function assertJoinable(lobby: Record<string, any>) {
   if (expiresMs && expiresMs <= Date.now()) {
     throw new HttpError(409, 'This lobby is no longer open to join.');
   }
+  if (lobby.cardCheckEndsAt) {
+    throw new HttpError(409, 'This event has finished and its cards are being checked, so it can no longer be joined.');
+  }
 }
 
 // Adds a player to a lobby — shared by join-lobby (the player themself) and

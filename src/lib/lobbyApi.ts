@@ -54,8 +54,25 @@ export function apiStartLobby(lobbyId: string) {
   return lobbyAction<{ charged: number; skipped: number }>('start', { lobbyId });
 }
 
-export function apiFinishLobby(lobbyId: string) {
-  return lobbyAction<{ standingsCount: number }>('finish', { lobbyId });
+export type FinishResult =
+  | { standingsCount: number }
+  | { cardCheck: { cardCheckEndsAt: string; missing: { name: string; holes: number[] }[] } };
+
+// lock: end (or skip) the Card Check and make the results final now.
+export function apiFinishLobby(lobbyId: string, lock = false) {
+  return lobbyAction<FinishResult>('finish', { lobbyId, lock });
+}
+
+export interface NudgeResult { reminded: string[]; skipped: string[]; noAlerts: string[] }
+
+// The host's Remind: one player (or team, by id), or everyone behind.
+export function apiNudge(lobbyId: string, target: { unitId: string } | { behind: true }) {
+  return lobbyAction<NudgeResult>('nudge', { lobbyId, ...target });
+}
+
+// Tells the lobby whether pushes can reach this player, for the host's bells.
+export function apiSyncAlerts(lobbyId: string) {
+  return lobbyAction<{ alertsOn: boolean }>('alerts', { lobbyId });
 }
 
 export function apiNotifyLobby(lobbyId: string) {

@@ -201,19 +201,63 @@ free tier allows 12.
   Runs once a day via Vercel Cron (`vercel.json`) against `CRON_SECRET`, and
   has a "Run Maintenance Now" button in the Admin panel for admins.
 
-## Push notifications
+## Push notifications and score reminders
 
-Two pushes, both only while a lobby is `live`:
+People forgetting to enter scores is the problem these solve (CONTEXT.md:
+Nudge, Card Check). Everything works on **units**: a charged player in an
+Individual lobby, or a team in a team event (one shared card; its reminders go
+to every charged player on it, and a team too small to play has none).
 
-- **Score update.** When a player's strokes change, everyone else in the
-  lobby gets "Alex is -2 thru 7" (or "Alex finished at -2").
-- **Reminder.** A charged player whose own score hasn't changed for 15 minutes
-  gets a nudge to enter it. A hole takes about 13 minutes, so a player keeping
-  up never sees one. It goes out once per quiet spell and their next real score
-  starts a new one. Before their first score, the spell runs from the start of
-  the event, or from when they joined if they joined late. Spectators never get
-  one, and neither does a player who has finished. Spectators do still get
-  score updates.
+Automatic pushes, only while a lobby is `live`:
+
+- **Score update.** When a unit's strokes change, everyone else in the lobby
+  gets "Alex is -2 thru 7" (or "Alex finished at -2"). A team's is on net
+  ("Eagles is -3 net thru 7") and doesn't go to its own players.
+- **Reminder after 15 minutes** (`QUIET_MS`) with no change to the unit's
+  card. A hole takes about 13 minutes, so a player keeping up never sees one.
+  Once per quiet spell; the next real score starts a new spell. Before the first
+  score the spell runs from the start of the event, or from a late join.
+- **Second reminder after 30 minutes** (`ESCALATE_MS`), firmer, and the host
+  is told ("Sam hasn't entered a score for 30 minutes") unless it's the host's
+  own card. If both are due at once (say the scheduler was down), only this
+  one goes.
+- Nobody who has finished, and no spectator, is reminded. During the Card
+  Check nobody is chased for being quiet; score updates still go out.
+
+From people:
+
+- **The host's Remind** (`nudge` action; host or admin, while live): one
+  player or team, or **everyone behind** (not finished, and quiet 15 minutes or
+  more than a hole behind whoever has entered the most). "Jo is waiting for your
+  score. Next up: hole 7." Pressing again within 2 minutes (`NUDGE_GAP_MS`)
+  doesn't buzz them twice. The reply names anyone whose alerts are off, so the
+  host can tell them in person.
+
+What players and hosts see:
+
+- **Bells.** `PushPrompt` is part of joining: a firm prompt (with the iPhone
+  Home Screen steps), not a requirement. It calls the `alerts` action, which
+  records on the member whether any device of theirs is registered
+  (`members.alertsOn`); sending switches it off when every device turns out to
+  be dead. The host sees a bell by each name, and before Start "3 of 5 players
+  have score reminders on".
+- **"Last score N min ago"** on the leaderboard, amber from 15 minutes. It
+  reads the card's `updatedAt`, which is why `Scorecard` only saves after a tap,
+  never just for being opened.
+- **"Enter hole N"** at the top of a live lobby (amber when quiet), which
+  opens the scorecard on that hole. Opening `/lobbies` during a live round opens
+  the round.
+
+**Card Check.** The host's Finish doesn't lock the results if any card has
+missing holes. It sets `lobby.cardCheckEndsAt` (30 minutes, `CARD_CHECK_MS`, or
+the lobby's `expiresAt` if sooner), and pushes each unit with gaps "Your card
+is missing holes 4 and 11...". The lobby stays `live`, so cards can still be
+completed; nobody can join. The results lock (`finishLobby()`) when it ends, by
+whichever gets there first: the every-minute scheduler, a member who has the
+lobby open (the client calls `finish` with `lock`), or the daily maintenance
+job. The host can lock early ("Make results final now", `lock: true`). If every
+card is complete, Finish locks straight away. Missing holes at lock are a DNF,
+as before.
 
 Both come from `processLobby()` in `api/_lib/lobbyNotifications.ts`, which has
 two callers:
@@ -224,11 +268,14 @@ two callers:
    happens on any phone when nobody does anything. It also sends any score
    push a phone didn't get to, for example if it locked first.
 
-Change `QUIET_MS` in `api/_lib/notificationPlan.ts` to adjust the 15 minutes.
+The timings are constants in `api/_lib/notificationPlan.ts` (`QUIET_MS` also in
+`src/lib/reminders.ts`, for the amber). The plan is pure and tested in
+`test/notificationPlan.test.ts`; `api/_lib/lobbyCards.ts` loads a lobby's cards
+for it, and `api/_lib/push.ts` sends.
 
 **What counts as a change.** Strokes are compared with what was last
-announced; `updatedAt` alone means nothing, because `Scorecard` re-saves the
-card whenever it opens. A second change from the same player within 30 seconds
+announced; `updatedAt` alone means nothing (older versions of `Scorecard`
+re-saved the card whenever it opened). A second change from the same player within 30 seconds
 (`SCORE_PUSH_GAP_MS`) waits for a later run, so a correction doesn't buzz
 everyone twice. The state is updated in a transaction before sending, so
 overlapping runs can't send a push twice, but a send that fails isn't retried.
@@ -255,7 +302,8 @@ Installed from there the app has its own sign-in, separate from Safari's.
 The scheduler has to be external because Vercel's free tier rejects cron jobs
 that run more than once a day, so this can't go in `vercel.json` unless the
 project moves to a paid plan. Without it, score pushes still work but quiet
-reminders never fire. A run reads about two documents per member per live
+reminders never fire, and a Card Check locks when someone opens the lobby or
+at the daily maintenance run. A run reads about two documents per member per live
 lobby, and one read when nothing is live.
 
 Vercel's free tier allows 12 functions; `/api` has 7 (the lobby and course

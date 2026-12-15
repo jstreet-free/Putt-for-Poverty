@@ -3,22 +3,32 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { announceScoreSaved, saveStrokes } from '../../lib/lobbyService';
 import { DEFAULT_PAR, formatToPar, tallyStrokes } from '../../lib/lobbyScoring';
+import { firstMissingHole } from '../../lib/reminders';
 import { Minus, Plus, Loader2, Eye } from 'lucide-react';
 
 const SAVE_DEBOUNCE_MS = 600;
 
-export function Scorecard({ lobbyId, holes, pars, player, isSpectator }: {
+export function Scorecard({ lobbyId, holes, pars, player, isSpectator, jumpTo }: {
   lobbyId: string;
   holes: 9 | 18;
   pars: number[];
   player: { uid: string; name: string; avatarUrl?: string };
   isSpectator: boolean;
+  // Shows this hole when it changes (the "Enter hole N" card).
+  jumpTo?: { hole: number; at: number } | null;
 }) {
   const [strokes, setStrokes] = useState<Record<string, number>>({});
   const [activeHole, setActiveHole] = useState(1);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Only the player's own taps save. Saving on open would move updatedAt,
+  // which the leaderboard reads as "last score".
+  const dirty = useRef(false);
+
+  useEffect(() => {
+    if (jumpTo) setActiveHole(jumpTo.hole);
+  }, [jumpTo]);
 
   useEffect(() => {
     let active = true;
@@ -26,7 +36,9 @@ export function Scorecard({ lobbyId, holes, pars, player, isSpectator }: {
       .then((snap) => {
         if (!active) return;
         const data = snap.data();
-        if (data?.strokes && typeof data.strokes === 'object') setStrokes(data.strokes);
+        const saved = data?.strokes && typeof data.strokes === 'object' ? data.strokes : {};
+        setStrokes(saved);
+        if (!jumpTo) setActiveHole(firstMissingHole(saved, holes) ?? 1);
       })
       .catch((err) => console.warn('Could not load your scorecard:', err))
       .finally(() => { if (active) setLoaded(true); });
@@ -34,7 +46,7 @@ export function Scorecard({ lobbyId, holes, pars, player, isSpectator }: {
   }, [lobbyId, player.uid]);
 
   useEffect(() => {
-    if (!loaded || isSpectator) return;
+    if (!loaded || isSpectator || !dirty.current) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       setSaving(true);
@@ -54,6 +66,7 @@ export function Scorecard({ lobbyId, holes, pars, player, isSpectator }: {
 
   const setHoleStrokes = (hole: number, value: number) => {
     const clamped = Math.min(15, Math.max(1, value));
+    dirty.current = true;
     setStrokes((prev) => ({ ...prev, [String(hole)]: clamped }));
   };
 

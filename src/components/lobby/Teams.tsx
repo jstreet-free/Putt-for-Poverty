@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { Lobby, LobbyMember, LobbyResult, Team, TeamCard } from '../../types';
 import {
-  assignTeam, balanceTeams, createTeam, deleteTeam, renameTeam, saveTeamHoles, setEventHandicap,
+  announceScoreSaved, assignTeam, balanceTeams, createTeam, deleteTeam, renameTeam, saveTeamHoles, setEventHandicap,
   setTeamCourse, subscribeToTeamCards, subscribeToTeams,
 } from '../../lib/lobbyService';
 import { DEFAULT_PAR, formatToPar } from '../../lib/lobbyScoring';
 import { isTeamFormat, rankTeams, scramblePlayingHandicap, TEAM_FORMATS, TeamStandingRow } from '../../lib/teamScoring';
 import { CourseLabel, CoursePicker, useAction } from './CoursePanels';
+import { firstMissingHole, QUIET_MS, toMillis } from '../../lib/reminders';
+import { AlertBell, LastScore, RemindBehindButton, RemindButton } from './Reminders';
 import {
   AlertTriangle, Eye, Loader2, LogOut, Minus, Pencil, Plus, Shuffle, Trash2, Trophy, UserPlus, Users,
 } from 'lucide-react';
@@ -330,15 +332,26 @@ const SAVE_DEBOUNCE_MS = 600;
 
 // The team's one card. Any player on the team can enter a hole; changes
 // from teammates appear as they're saved.
-export function TeamScorecard({ lobby, team, card, members, currentUid, isSpectator }: {
+export function TeamScorecard({ lobby, team, card, members, currentUid, isSpectator, jumpTo }: {
   lobby: Lobby;
   team: Team | undefined;
   card: TeamCard | undefined;
   members: LobbyMember[];
   currentUid: string;
   isSpectator: boolean;
+  jumpTo?: { hole: number; at: number } | null;
 }) {
-  const [activeHole, setActiveHole] = useState(1);
+  const [activeHole, setActiveHole] = useState(() => jumpTo?.hole ?? firstMissingHole(card?.strokes, lobby.holes) ?? 1);
+  // Once the card first arrives, start on the team's next hole.
+  const placed = useRef(!!card || !!jumpTo);
+  useEffect(() => {
+    if (placed.current || !card) return;
+    placed.current = true;
+    setActiveHole(firstMissingHole(card.strokes, lobby.holes) ?? 1);
+  }, [card, lobby.holes]);
+  useEffect(() => {
+    if (jumpTo) setActiveHole(jumpTo.hole);
+  }, [jumpTo]);
   const [pending, setPending] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -355,6 +368,7 @@ export function TeamScorecard({ lobby, team, card, members, currentUid, isSpecta
       setSaving(true);
       setSaveError(null);
       saveTeamHoles(lobby.id, team.id, currentUid, latest.current, changes)
+        .then(() => announceScoreSaved(lobby.id))
         .then(() => setPending((p) => {
           const next = { ...p };
           for (const [hole, value] of Object.entries(changes)) if (next[hole] === value) delete next[hole];
@@ -457,7 +471,14 @@ function BasisToggle({ basis, onChange }: { basis: 'net' | 'gross'; onChange: (b
   );
 }
 
-function TeamRows({ rows, basis, myTeamId, live }: { rows: TeamStandingRow[]; basis: 'net' | 'gross'; myTeamId?: string | null; live: boolean }) {
+function TeamRows({ rows, basis, myTeamId, live, below, side }: {
+  rows: TeamStandingRow[];
+  basis: 'net' | 'gross';
+  myTeamId?: string | null;
+  live: boolean;
+  below?: (row: TeamStandingRow) => ReactNode; // under the team's details
+  side?: (row: TeamStandingRow) => ReactNode;  // under the score
+}) {
   const tied = new Set(rows.map((r) => r.position).filter((p, i, all): p is number => p !== null && all.indexOf(p) !== i));
   if (rows.length === 0) {
     return <div className="text-center py-6 text-slate-400 text-sm font-bold">No teams yet.</div>;
@@ -490,11 +511,15 @@ function TeamRows({ rows, basis, myTeamId, live }: { rows: TeamStandingRow[]; ba
                   {basis === 'net' && placed ? ` · gross ${formatToPar(row.toPar)}` : ''}
                   {row.courseName ? ` · ${row.courseName} (par ${row.coursePar})` : ''}
                 </div>
+                {below?.(row)}
               </div>
             </div>
-            {placed && (
-              <div className={`text-lg font-black shrink-0 ${shown < 0 ? 'text-emerald-600' : 'text-slate-900'}`}>{formatToPar(shown)}</div>
-            )}
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              {placed && (
+                <div className={`text-lg font-black ${shown < 0 ? 'text-emerald-600' : 'text-slate-900'}`}>{formatToPar(shown)}</div>
+              )}
+              {side?.(row)}
+            </div>
           </div>
         );
       })}
@@ -503,12 +528,14 @@ function TeamRows({ rows, basis, myTeamId, live }: { rows: TeamStandingRow[]; ba
 }
 
 // Live team standings. Net is pro rata for the holes played so far.
-export function TeamLeaderboard({ lobby, teams, cards, members, myTeamId }: {
+export function TeamLeaderboard({ lobby, teams, cards, members, myTeamId, canManage, now }: {
   lobby: Lobby;
   teams: Team[];
   cards: TeamCard[];
   members: LobbyMember[];
   myTeamId?: string | null;
+  canManage: boolean;
+  now: number;
 }) {
   const [basis, setBasis] = useState<'net' | 'gross'>('net');
   const rows = useMemo(() => {
@@ -526,10 +553,36 @@ export function TeamLeaderboard({ lobby, teams, cards, members, myTeamId }: {
     return rankTeams(tallies, lobby.holes, 'live', basis);
   }, [teams, cards, members, lobby, basis]);
 
+  // A team's last score: its card's last save, or when its players could start.
+  const startMs = toMillis(lobby.startedAt) ?? now;
+  const players = (teamId: string) => members.filter((m) => m.teamId === teamId && m.chargeStatus === 'charged');
+  const lastScoreMs = (teamId: string) => toMillis(cards.find((c) => c.id === teamId)?.updatedAt)
+    ?? Math.max(startMs, ...players(teamId).map((m) => toMillis(m.chargedAt) ?? 0));
+  const playing = (row: TeamStandingRow) => row.status === 'playing' || row.status === 'not_started';
+  const most = Math.max(0, ...rows.map((r) => r.holesPlayed));
+  const behind = rows.filter((r) => r.teamId !== myTeamId && playing(r) && (now - lastScoreMs(r.teamId) >= QUIET_MS || r.holesPlayed < most - 1)).length;
+
   return (
     <div className="space-y-3">
+      {canManage && <RemindBehindButton lobbyId={lobby.id} count={behind} />}
       <BasisToggle basis={basis} onChange={setBasis} />
-      <TeamRows rows={rows} basis={basis} myTeamId={myTeamId} live />
+      <TeamRows
+        rows={rows}
+        basis={basis}
+        myTeamId={myTeamId}
+        live
+        below={(row) => (
+          <div className="flex items-center gap-2">
+            {playing(row) && <LastScore lastMs={lastScoreMs(row.teamId)} now={now} />}
+            {canManage && row.status !== 'unable' && (() => {
+              const ps = players(row.teamId);
+              const on = ps.filter((m) => m.alertsOn).length;
+              return <AlertBell on={on > 0} label={`${on}/${ps.length}`} />;
+            })()}
+          </div>
+        )}
+        side={(row) => canManage && row.teamId !== myTeamId && playing(row) ? <RemindButton lobbyId={lobby.id} unitId={row.teamId} name={row.name} /> : null}
+      />
       <p className="text-[10px] text-slate-400 font-medium text-center">
         Net takes off each team's Playing Handicap, shared out over the holes played. Final ties go to countback.
       </p>

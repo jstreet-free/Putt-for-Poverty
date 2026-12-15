@@ -18,3 +18,11 @@ export function sendError(res: any, err: unknown) {
   const detail = credentialProblem && /credential|UNAUTHENTICATED/i.test(message) ? ` [${credentialProblem}]` : '';
   return res.status(500).json({ error: message + detail });
 }
+
+// A lobby action whose result is its JSON reply: POST only, errors sent as { error }.
+export function jsonAction(fn: (req: any) => Promise<unknown>) {
+  return async (req: any, res: any) => {
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+    try { res.status(200).json(await fn(req)); } catch (err) { sendError(res, err); }
+  };
+}

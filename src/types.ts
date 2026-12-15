@@ -165,6 +165,7 @@ export interface Lobby {
   club?: CourseRef | null;   // pre-Course-List name for `course`, on old lobbies
   status: LobbyStatus;
   format?: LobbyFormat; // missing = 'individual' (every lobby before team golf)
+  cardCheckEndsAt?: any; // set when the host presses Finish and some cards have gaps: results lock then
   startedAt?: any;
   finishedAt?: any;
   expiresAt: any; // when it should be expired/finished if nobody acts
@@ -190,6 +191,7 @@ export interface LobbyMember {
   teamId?: string | null;         // team events: the player's team
   handicap?: number;              // snapshot taken at Start (override, else profile)
   handicapOverride?: number;      // an admin's figure for this event only
+  alertsOn?: boolean;             // pushes can reach them (the host's bell); missing = not known yet
 }
 
 // A side in a team event. Created and changed only through POST /api/lobby.

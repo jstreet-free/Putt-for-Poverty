@@ -68,6 +68,19 @@ export default async function handler(req: any, res: any) {
       }
     }
 
+    // 2b. Live lobbies whose Card Check is over -> lock the results. Usually
+    // the every-minute notifications run or a player opening the lobby got
+    // there first. (One field, so no composite index is needed.)
+    const dueCardCheck = await db.collection('lobbies').where('cardCheckEndsAt', '<=', now).get();
+    for (const lobbyDoc of dueCardCheck.docs.filter((d) => d.data().status === 'live')) {
+      try {
+        await finishLobby(lobbyDoc.id);
+        finishedLive++;
+      } catch (err: any) {
+        errors.push(`finish ${lobbyDoc.id}: ${err.message}`);
+      }
+    }
+
     // 3. Finished/expired lobbies past their cleanup deadline -> delete.
     // History was already copied to each member's users/{uid}/history, so
     // it survives the lobby document being removed.

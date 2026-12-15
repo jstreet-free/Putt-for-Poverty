@@ -21,6 +21,8 @@ import { CoursePicker, HostCoursePanel, MyCoursePanel, PlayerCoursesAdmin, Unche
 import { StandingsList } from '../components/lobby/StandingsList';
 import { formatLabel, TeamsPanel, TeamStandingsList, teamStartProblem, useTeams } from '../components/lobby/Teams';
 import { isTeamFormat, LobbyFormat, TEAM_FORMATS } from '../lib/teamScoring';
+import { toMillis, useNow } from '../lib/reminders';
+import { AlertBell } from '../components/lobby/Reminders';
 import { DEFAULT_PAR, formatToPar, getPars } from '../lib/lobbyScoring';
 
 const FIFTEEN_MIN_MS = 15 * 60 * 1000;
@@ -163,6 +165,19 @@ export function Lobbies({ user, participant, isAdmin }: LobbiesProps) {
   if (listed) lastSelected.current = listed;
   const selectedLobby = listed ?? (lastSelected.current?.id === selectedLobbyId ? lastSelected.current : null);
 
+  // The player's lobby as it is now (the list is live; myActiveLobby was read once).
+  const activeLobby = myActiveLobby ? (lobbies.find((l) => l.id === myActiveLobby.id) ?? myActiveLobby) : null;
+  const activeIsLive = activeLobby?.status === 'live';
+  // Opening the app mid-round goes straight to the round, where the next hole
+  // to enter is at the top. Once per visit, so closing it sticks.
+  const openedLive = useRef(false);
+  useEffect(() => {
+    if (!activeIsLive || openedLive.current || selectedLobbyId) return;
+    openedLive.current = true;
+    setSelectedLobbyId(activeLobby!.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIsLive]);
+
   const handleCreateLobby = async (data: { name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId: string | null; format: LobbyFormat }) => {
     if (!user || !participant) return;
     setCreateError(null);
@@ -202,7 +217,7 @@ export function Lobbies({ user, participant, isAdmin }: LobbiesProps) {
                 className="flex items-center justify-center gap-2 bg-white text-emerald-700 px-6 py-3.5 rounded-2xl font-black text-sm hover:bg-amber-300 hover:text-emerald-900 transition-all shadow-lg shrink-0"
               >
                 <ArrowRight size={18} />
-                GO TO YOUR LOBBY
+                {activeIsLive ? 'ENTER YOUR SCORES' : 'GO TO YOUR LOBBY'}
               </button>
             ) : (
               <button
@@ -224,7 +239,15 @@ export function Lobbies({ user, participant, isAdmin }: LobbiesProps) {
         </div>
       </div>
 
-      {user && myActiveLobby && (
+      {user && myActiveLobby && (activeIsLive ? (
+        <div className="bg-emerald-50 border-2 border-emerald-200 text-emerald-800 px-5 py-4 rounded-2xl font-bold text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <Radio size={16} className="shrink-0 animate-pulse" />
+            "{myActiveLobby.name}" is live. Keep your scores up to date as you play.
+          </span>
+          <button onClick={() => setSelectedLobbyId(myActiveLobby.id)} className="shrink-0 underline">Enter scores</button>
+        </div>
+      ) : (
         <div className="bg-blue-50 border-2 border-blue-100 text-blue-700 px-5 py-4 rounded-2xl font-bold text-sm flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
             <Users size={16} className="shrink-0" />
@@ -232,7 +255,7 @@ export function Lobbies({ user, participant, isAdmin }: LobbiesProps) {
           </span>
           <button onClick={() => setSelectedLobbyId(myActiveLobby.id)} className="shrink-0 underline">View</button>
         </div>
-      )}
+      ))}
 
       {user && !myActiveLobby && !hasCredit && (
         <div className="bg-amber-50 border-2 border-amber-100 text-amber-700 px-5 py-4 rounded-2xl font-bold text-sm flex items-center gap-2">
@@ -725,7 +748,10 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
 
   const eventMs = lobbyStartMs(lobby);
   const expiresMs = toDate(lobby.expiresAt)?.getTime() ?? 0;
-  const now = Date.now();
+  // Ticks, so the windows below (start, expiry, end of the Card Check) open on time.
+  const now = useNow(30000);
+  const cardCheckEndsMs = toMillis(lobby.cardCheckEndsAt);
+  const cardCheckOver = !!cardCheckEndsMs && now >= cardCheckEndsMs;
   const canStartWindowOpensAt = eventMs - FIFTEEN_MIN_MS;
   const isPastExpiry = expiresMs > 0 && now >= expiresMs;
 
@@ -744,11 +770,12 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
   // once expiresAt has passed, not just the host).
   useEffect(() => {
     if (autoFinishTried) return;
-    if (lobby.status === 'live' && isPastExpiry) {
+    // Also once the Card Check is over, if the scheduler hasn't locked it yet.
+    if (lobby.status === 'live' && (isPastExpiry || cardCheckOver)) {
       setAutoFinishTried(true);
-      finishLobby(lobby.id).catch((err) => console.warn('Auto-finish failed:', err));
+      finishLobby(lobby.id, true).catch((err) => console.warn('Auto-finish failed:', err));
     }
-  }, [lobby.status, isPastExpiry, lobby.id, autoFinishTried]);
+  }, [lobby.status, isPastExpiry, cardCheckOver, lobby.id, autoFinishTried]);
 
   useEffect(() => {
     if (lobby.status !== 'finished') { setResult(null); return; }
@@ -901,11 +928,18 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
     }
   };
 
-  const handleFinish = async () => {
-    if (!confirm('Finish this event now? This locks in the final leaderboard for everyone.')) return;
+  const handleFinish = async (lock: boolean) => {
+    const question = lock
+      ? 'Make the results final now? Anyone still missing holes will be a DNF, with no place.'
+      : 'Finish this event? If every card is complete the results are final straight away. If not, the players with missing holes get 30 minutes to fill them in first.';
+    if (!confirm(question)) return;
     setBusy(true);
     try {
-      await finishLobby(lobby.id);
+      const outcome = await finishLobby(lobby.id, lock);
+      if ('cardCheck' in outcome) {
+        const list = outcome.cardCheck.missing.map((m) => `${m.name} (${m.holes.length === 1 ? 'hole' : 'holes'} ${m.holes.join(', ')})`).join('; ');
+        alert(`Card check started. These cards have missing holes and have been sent a reminder: ${list}. The results become final in 30 minutes, or press "Make results final now".`);
+      }
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Could not finish this event.');
     } finally {
@@ -1039,9 +1073,8 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
           </div>
         )}
 
-        {myMember && (lobby.status === 'scheduled' || lobby.status === 'live') && (
-          <PushPrompt uid={user.uid} />
-        )}
+        {/* Before Start, turning reminders on is the job; once live the round comes first. */}
+        {myMember && lobby.status === 'scheduled' && <PushPrompt uid={user.uid} lobbyId={lobby.id} />}
 
         {/* --- Live: the event view --- */}
         {lobby.status === 'live' && myMember && (
@@ -1055,6 +1088,7 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
             busy={busy}
           />
         )}
+        {lobby.status === 'live' && myMember && <PushPrompt uid={user.uid} lobbyId={lobby.id} />}
         {lobby.status === 'live' && !myMember && !membersLoading && (
           <div className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center space-y-3">
             <Radio size={24} className="mx-auto text-rose-400" />
@@ -1169,6 +1203,7 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
                           <div className="font-black text-slate-800 text-sm truncate flex items-center gap-1.5">
                             {m.id === user.uid ? 'You' : m.name}
                             {m.id === lobby.creatorId && <Crown size={12} className="text-amber-500 shrink-0" />}
+                            {canManage && <AlertBell on={m.alertsOn} />}
                           </div>
                           {m.golfClub && (
                             <div className="text-[10px] text-slate-400 font-bold uppercase flex items-center gap-1 truncate">
@@ -1249,6 +1284,15 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
                     : `Available from ${formatTime(new Date(canStartWindowOpensAt))} (15 min before the scheduled time).`}
                 </p>
                 {startProblem && <p className="text-xs text-amber-300 font-bold">{startProblem}</p>}
+                {(() => {
+                  const on = members.filter((m) => m.alertsOn).length;
+                  return (
+                    <p className={`text-xs font-bold ${on < members.length ? 'text-amber-200' : 'text-emerald-300'}`}>
+                      {on} of {members.length} {members.length === 1 ? 'player has' : 'players have'} score reminders on.
+                      {on < members.length && ' Anyone with a grey bell won\'t be reminded to enter scores: help them turn reminders on before you start.'}
+                    </p>
+                  );
+                })()}
                 <button
                   onClick={handleStart}
                   disabled={busy || !startAvailable || !!startProblem}
