@@ -3,6 +3,7 @@ import { db, Timestamp } from '../admin.js';
 import { isAdminCaller } from '../admin.js';
 import { HttpError, sendError } from '../http.js';
 import { getPars, getPlayerPars, hasOwnPars, rankScorecards, sumPars, tallyStrokes, Tally } from '../scoring.js';
+import { isTeamFormat, rankTeams, TeamStandingRow, TeamTally } from '../teamScoring.js';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -19,6 +20,9 @@ export async function finishLobby(lobbyId: string): Promise<{ standingsCount: nu
 
     const membersSnap = await tx.get(lobbyRef.collection('members'));
     const scorecardsSnap = await tx.get(lobbyRef.collection('scorecards'));
+    const teamEvent = isTeamFormat(lobby.format);
+    const teamsSnap = teamEvent ? await tx.get(lobbyRef.collection('teams')) : null;
+    const teamCardsSnap = teamEvent ? await tx.get(lobbyRef.collection('teamCards')) : null;
     const scorecardByUid = new Map(scorecardsSnap.docs.map((d) => [d.id, d.data()]));
 
     const chargedMembers = membersSnap.docs.filter((d) => d.data().chargeStatus === 'charged');
@@ -44,8 +48,32 @@ export async function finishLobby(lobbyId: string): Promise<{ standingsCount: nu
       };
     });
 
-    const standings = rankScorecards(tallies, lobby.holes, 'final');
+    const standings = teamEvent ? [] : rankScorecards(tallies, lobby.holes, 'final');
     const now = Timestamp.now();
+
+    // Team events: one card per team, ranked on net (how they're won), with
+    // gross alongside. Recomputed from the raw strokes, like players' cards.
+    let teamStandings: TeamStandingRow[] = [];
+    let teamStandingsGross: TeamStandingRow[] = [];
+    if (teamsSnap && teamCardsSnap) {
+      const cardByTeam = new Map(teamCardsSnap.docs.map((d) => [d.id, d.data()]));
+      const teamTallies: TeamTally[] = teamsSnap.docs.map((teamDoc) => {
+        const team = teamDoc.data();
+        const card = cardByTeam.get(teamDoc.id);
+        return {
+          teamId: teamDoc.id,
+          name: team.name,
+          memberNames: chargedMembers.filter((m) => m.data().teamId === teamDoc.id).map((m) => m.data().name),
+          strokes: card?.strokes && typeof card.strokes === 'object' ? card.strokes : {},
+          pars: Array.isArray(team.pars) && team.pars.length === lobby.holes ? team.pars : pars,
+          playingHandicap: Number(team.playingHandicap) || 0,
+          unable: !!team.unable,
+          ...(team.course?.name ? { courseName: team.course.name } : {}),
+        };
+      });
+      teamStandings = rankTeams(teamTallies, lobby.holes, 'final', 'net');
+      teamStandingsGross = rankTeams(teamTallies, lobby.holes, 'final', 'gross');
+    }
 
     const result = {
       lobbyId,
@@ -56,6 +84,8 @@ export async function finishLobby(lobbyId: string): Promise<{ standingsCount: nu
       holes: lobby.holes,
       pars,
       standings,
+      format: lobby.format || 'individual',
+      ...(teamEvent ? { teamStandings, teamStandingsGross } : {}),
     };
 
     tx.set(lobbyRef.collection('results').doc('final'), result);
@@ -64,14 +94,26 @@ export async function finishLobby(lobbyId: string): Promise<{ standingsCount: nu
       const uid = memberDoc.id;
       const standing = standings.find((s) => s.userId === uid) || null;
       const isSpectator = memberDoc.data().chargeStatus !== 'charged';
-      const historyEntry = {
-        ...result,
-        myStatus: isSpectator || !standing ? 'spectator' : standing.status,
-        myPosition: standing ? standing.position : null,
-        myTotal: standing ? standing.total : null,
-        myToPar: standing ? standing.toPar : null,
-        playerCount: standings.length,
-      };
+      const myTeam = teamEvent ? teamStandings.find((t) => t.teamId === memberDoc.data().teamId) || null : null;
+      const historyEntry = teamEvent
+        ? {
+            ...result,
+            // A team's result is each member's result; to par is net.
+            myStatus: isSpectator || !myTeam ? 'spectator' : myTeam.status === 'unable' ? 'dnf' : myTeam.status,
+            myPosition: myTeam ? myTeam.position : null,
+            myTotal: myTeam ? myTeam.total : null,
+            myToPar: myTeam ? myTeam.netToPar : null,
+            myTeam: myTeam ? { teamId: myTeam.teamId, name: myTeam.name, grossToPar: myTeam.toPar, playingHandicap: myTeam.playingHandicap } : null,
+            playerCount: teamStandings.length,
+          }
+        : {
+            ...result,
+            myStatus: isSpectator || !standing ? 'spectator' : standing.status,
+            myPosition: standing ? standing.position : null,
+            myTotal: standing ? standing.total : null,
+            myToPar: standing ? standing.toPar : null,
+            playerCount: standings.length,
+          };
       tx.set(db.collection('users').doc(uid).collection('history').doc(lobbyId), historyEntry);
     }
 
@@ -82,7 +124,7 @@ export async function finishLobby(lobbyId: string): Promise<{ standingsCount: nu
       updatedAt: now,
     });
 
-    return { standingsCount: standings.length };
+    return { standingsCount: teamEvent ? teamStandings.length : standings.length };
   });
 
   // Firestore transactions can't recursively delete a subcollection, so this

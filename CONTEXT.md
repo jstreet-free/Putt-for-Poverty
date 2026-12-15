@@ -73,9 +73,17 @@ The one course every member of a team plays. A team never spans two courses.
 The rule for combining a team's play into one score, e.g. Texas Scramble, Four-Ball Better Ball, Team Stableford. It is chosen when a lobby is created. A lobby with no team format is an **Individual** lobby.
 _Avoid_: game mode, team type
 
+**Texas Scramble**:
+A team format for 2-4 players. Everyone plays from the team's best shot each time, and the team records one score per hole.
+_Avoid_: scramble (on its own), shamble
+
 **Playing Handicap**:
-The strokes a player or team receives in one event: their handicap with the official World Handicap System allowance for the team format applied.
+The strokes a team receives in one event: its members' profile handicaps with the official World Handicap System allowance for the team format applied, halved for 9 holes. Each profile handicap is used as the player's course handicap, and an admin can override it for one event.
 _Avoid_: handicap (when the allowance has been applied)
 
+**Countback**:
+How a tie for a final place is broken: the better score over the last 9 holes, then the last 6, the last 3, and the last hole. For net results, the matching share of the playing handicap is taken off each stretch.
+_Avoid_: tie-break, playoff
+
 **Net Score**:
-A score after the playing handicap has been taken off. The **Gross Score** is the score before.
+A score after the playing handicap has been taken off. The **Gross Score** is the score before. Team lobbies are won on net.

@@ -2,6 +2,7 @@ import { verifyCaller } from '../auth.js';
 import { db, FieldValue, Timestamp } from '../admin.js';
 import { isAdminCaller } from '../admin.js';
 import { HttpError, sendError } from '../http.js';
+import { isTeamFormat, scramblePlayingHandicap, TEAM_FORMATS } from '../teamScoring.js';
 
 const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
@@ -53,6 +54,18 @@ export default async function handler(req: any, res: any) {
         membersSnap.docs.map((memberDoc) => tx.get(db.collection('participants').doc(memberDoc.id)))
       );
 
+      // Team events: everyone must be in a team before anyone is charged.
+      const teamEvent = isTeamFormat(lobby.format);
+      const teamsSnap = teamEvent ? await tx.get(lobbyRef.collection('teams')) : null;
+      if (teamsSnap) {
+        const teamIds = new Set(teamsSnap.docs.map((d) => d.id));
+        const teamless = membersSnap.docs.filter((m) => !teamIds.has(m.data().teamId)).map((m) => m.data().name);
+        if (teamless.length) {
+          throw new HttpError(409, `Everyone needs a team before you start. Not in a team yet: ${teamless.join(', ')}.`);
+        }
+      }
+      const teamHandicaps = new Map<string, number[]>();
+
       const nowTs = Timestamp.now();
       let charged = 0;
       let skipped = 0;
@@ -74,13 +87,38 @@ export default async function handler(req: any, res: any) {
             usedRounds: FieldValue.increment(1),
             updatedAt: new Date().toISOString(),
           });
-          tx.update(memberDoc.ref, { chargeStatus: 'charged', chargedAt: nowTs });
+          // The handicap this event uses, fixed now: an admin's override, else the profile's.
+          const handicap = typeof memberDoc.data().handicapOverride === 'number'
+            ? memberDoc.data().handicapOverride
+            : Number(participant.handicap) || 0;
+          tx.update(memberDoc.ref, { chargeStatus: 'charged', chargedAt: nowTs, ...(teamEvent ? { handicap } : {}) });
+          if (teamEvent) {
+            const teamId = memberDoc.data().teamId;
+            teamHandicaps.set(teamId, [...(teamHandicaps.get(teamId) || []), handicap]);
+          }
           charged++;
         } else {
           tx.update(memberDoc.ref, { chargeStatus: 'insufficient_credit' });
           skipped++;
         }
       });
+
+      // Each team's Playing Handicap, from the players who were charged. A
+      // team left with fewer than the format's minimum can't play (it shows
+      // on the leaderboard as such); an empty team is removed.
+      if (teamsSnap) {
+        const format = TEAM_FORMATS[lobby.format as keyof typeof TEAM_FORMATS];
+        for (const teamDoc of teamsSnap.docs) {
+          const playing = teamHandicaps.get(teamDoc.id) || [];
+          const hasMembers = membersSnap.docs.some((m) => m.data().teamId === teamDoc.id);
+          if (!hasMembers) { tx.delete(teamDoc.ref); continue; }
+          tx.update(teamDoc.ref, {
+            playingHandicap: scramblePlayingHandicap(playing, lobby.holes) ?? 0,
+            players: playing.length,
+            unable: playing.length < format.minSize,
+          });
+        }
+      }
 
       tx.update(lobbyRef, {
         status: 'live',

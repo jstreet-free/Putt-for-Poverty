@@ -4,6 +4,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { HistoryEntry } from '../types';
 import { Trophy, Calendar, Flag, ChevronDown, Eye, History as HistoryIcon } from 'lucide-react';
 import { StandingsList } from '../components/lobby/StandingsList';
+import { formatLabel, TeamStandingsList } from '../components/lobby/Teams';
 import { formatToPar } from '../lib/lobbyScoring';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSearchParams } from 'react-router-dom';
@@ -114,8 +115,15 @@ export function MyRounds({ user }: { user: FirebaseUser | null }) {
                       <div className="text-xs text-slate-400 font-bold flex items-center gap-3">
                         <span className="flex items-center gap-1"><Calendar size={11} />{formatDate(round.finishedAt)}</span>
                         <span className="flex items-center gap-1"><Flag size={11} />{round.holes} holes</span>
-                        <span>{round.playerCount} player{round.playerCount === 1 ? '' : 's'}</span>
+                        {round.teamStandings
+                          ? <span>{round.playerCount} team{round.playerCount === 1 ? '' : 's'}</span>
+                          : <span>{round.playerCount} player{round.playerCount === 1 ? '' : 's'}</span>}
                       </div>
+                      {round.myTeam && (
+                        <div className="text-[10px] text-emerald-600 font-black uppercase truncate">
+                          {formatLabel(round)} · {round.myTeam.name} · gross {formatToPar(round.myTeam.grossToPar)}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
@@ -125,7 +133,7 @@ export function MyRounds({ user }: { user: FirebaseUser | null }) {
                           {round.myToPar !== undefined && round.myToPar !== null ? formatToPar(round.myToPar) : round.myTotal}
                         </div>
                         {round.myTotal !== null && round.myTotal !== undefined && (
-                          <div className="text-[10px] font-bold text-slate-400 uppercase">{round.myTotal} strokes</div>
+                          <div className="text-[10px] font-bold text-slate-400 uppercase">{round.myTeam ? 'net · ' : ''}{round.myTotal} strokes</div>
                         )}
                       </div>
                     )}
@@ -142,7 +150,9 @@ export function MyRounds({ user }: { user: FirebaseUser | null }) {
                       className="overflow-hidden"
                     >
                       <div className="p-6 pt-0">
-                        <StandingsList standings={round.standings} currentUserId={user?.uid ?? ''} />
+                        {round.teamStandings
+                          ? <TeamStandingsList result={round} myTeamId={round.myTeam?.teamId} />
+                          : <StandingsList standings={round.standings} currentUserId={user?.uid ?? ''} />}
                       </div>
                     </motion.div>
                   )}

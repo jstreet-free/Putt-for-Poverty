@@ -278,7 +278,7 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded }: {
   );
 }
 
-function CourseLabel({ courseRef, pars }: { courseRef: CourseRef | null; pars: number[] }) {
+export function CourseLabel({ courseRef, pars }: { courseRef: CourseRef | null; pars: number[] }) {
   const { byId } = useCourses();
   const course = courseRef ? byId.get(courseRef.id) : undefined;
   return (
@@ -291,7 +291,7 @@ function CourseLabel({ courseRef, pars }: { courseRef: CourseRef | null; pars: n
   );
 }
 
-function useAction() {
+export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (fn: () => Promise<void>, after?: () => void) => {

@@ -5,6 +5,8 @@ import { LobbyLeaderboard } from './LobbyLeaderboard';
 import { LobbyMap } from './LobbyMap';
 import { HostCoursePanel, MyCoursePanel } from './CoursePanels';
 import { getPlayerPars, sumPars } from '../../lib/lobbyScoring';
+import { isTeamFormat } from '../../lib/teamScoring';
+import { formatLabel, TeamCoursePanel, TeamLeaderboard, teamPars, TeamScorecard, useTeams } from './Teams';
 import { Trophy, MapPin, Target, Flag, Loader2, ClipboardList } from 'lucide-react';
 
 type Tab = 'scorecard' | 'leaderboard' | 'map';
@@ -23,6 +25,10 @@ export function LiveLobbyView({ lobby, members, currentUser, isSpectator, canMan
   // This player's Player Course pars if they have one, else the event's.
   const pars = getPlayerPars(lobby, myMember);
   const [showPars, setShowPars] = useState(false);
+  const teamEvent = isTeamFormat(lobby.format);
+  const { teams, cards } = useTeams(teamEvent ? lobby.id : null, true);
+  const myTeam = teamEvent ? teams.find((t) => t.id === myMember?.teamId) : undefined;
+  const myCard = myTeam ? cards.find((c) => c.id === myTeam.id) : undefined;
 
   const TABS: { id: Tab; label: string; icon: any }[] = [
     { id: 'scorecard', label: 'Scorecard', icon: Target },
@@ -48,15 +54,27 @@ export function LiveLobbyView({ lobby, members, currentUser, isSpectator, canMan
       </div>
 
       {/* Kept mounted across tabs so its location check and "not now" stick. */}
-      {!isSpectator && myMember && (
+      {teamEvent && tab === 'scorecard' && myTeam && !isSpectator && !myTeam.unable && (
+        <div className="bg-white border-2 border-slate-100 rounded-2xl p-4">
+          <TeamCoursePanel lobby={lobby} team={myTeam} canChange={!myCard || canManage} />
+        </div>
+      )}
+      {teamEvent && tab === 'scorecard' && (
+        <TeamScorecard lobby={lobby} team={myTeam} card={myCard} members={members} currentUid={currentUser.uid} isSpectator={isSpectator} />
+      )}
+      {teamEvent && tab === 'leaderboard' && (
+        <TeamLeaderboard lobby={lobby} teams={teams} cards={cards} members={members} myTeamId={myTeam?.id} />
+      )}
+
+      {!teamEvent && !isSpectator && myMember && (
         <div className={tab === 'scorecard' ? '' : 'hidden'}>
           <MyCoursePanel lobby={lobby} member={myMember} suggest />
         </div>
       )}
-      {tab === 'scorecard' && (
+      {!teamEvent && tab === 'scorecard' && (
         <Scorecard lobbyId={lobby.id} holes={lobby.holes} pars={pars} player={currentUser} isSpectator={isSpectator} />
       )}
-      {tab === 'leaderboard' && (
+      {!teamEvent && tab === 'leaderboard' && (
         <LobbyLeaderboard lobby={lobby} members={members} currentUserId={currentUser.uid} />
       )}
       {tab === 'map' && (
@@ -65,7 +83,9 @@ export function LiveLobbyView({ lobby, members, currentUser, isSpectator, canMan
 
       <div className="text-xs text-slate-400 font-medium flex items-center gap-1.5 justify-center">
         <Flag size={12} />
-        {lobby.holes}-hole round · your par {sumPars(pars)} · lowest score to par wins
+        {teamEvent
+          ? <>{formatLabel(lobby)} · {lobby.holes} holes · {myTeam ? `team par ${sumPars(teamPars(lobby, myTeam))} · ` : ''}lowest net score wins</>
+          : <>{lobby.holes}-hole round · your par {sumPars(pars)} · lowest score to par wins</>}
       </div>
 
       {canManage && (
@@ -78,6 +98,12 @@ export function LiveLobbyView({ lobby, members, currentUser, isSpectator, canMan
             {showPars ? 'Hide event course' : 'Event course'}
           </button>
           {showPars && <HostCoursePanel lobby={lobby} />}
+          {showPars && teamEvent && teams.map((team) => (
+            <div key={team.id} className="bg-slate-50 border-2 border-slate-100 rounded-2xl p-4 space-y-1">
+              <div className="text-[10px] font-black text-slate-500 uppercase">{team.name}</div>
+              <TeamCoursePanel lobby={lobby} team={team} canChange />
+            </div>
+          ))}
         </div>
       )}
 

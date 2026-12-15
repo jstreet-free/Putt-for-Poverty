@@ -3,8 +3,10 @@ import {
   collection, doc, deleteDoc, getDoc, getDocs, getCountFromServer,
   limit as fbLimit, onSnapshot, query, serverTimestamp, setDoc, Timestamp,
 } from 'firebase/firestore';
-import { Lobby, LobbyLocation, LobbyMember, Scorecard } from '../types';
-import { apiAddLobbyMember, apiCreateLobby, apiDeleteLobby, apiFinishLobby, apiJoinLobby, apiNotifyLobby, apiSetCourse, apiStartLobby } from './lobbyApi';
+import { Lobby, LobbyLocation, LobbyMember, Scorecard, Team, TeamCard } from '../types';
+import type { LobbyFormat } from './teamScoring';
+import { apiAddLobbyMember, apiCreateLobby, apiDeleteLobby, apiFinishLobby, apiJoinLobby, apiNotifyLobby, apiSetCourse, apiStartLobby, apiTeamAssign, apiTeamCreate } from './lobbyApi';
+export { apiTeamAssign as assignTeam, apiTeamRename as renameTeam, apiTeamDelete as deleteTeam, apiTeamBalance as balanceTeams, apiSetHandicap as setEventHandicap } from './lobbyApi';
 
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 const ANNOUNCE_DELAY_MS = 4000;
@@ -37,7 +39,7 @@ export function generateShareCode(length = 6): string {
 // before start. ---
 
 export async function createLobby(input: {
-  name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId?: string | null;
+  name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId?: string | null; format?: LobbyFormat;
 }): Promise<{ id: string; shareCode: string | null }> {
   return apiCreateLobby({
     name: input.name,
@@ -45,6 +47,7 @@ export async function createLobby(input: {
     eventDate: input.eventDate.toISOString(),
     holes: input.holes,
     courseId: input.courseId ?? null,
+    format: input.format ?? 'individual',
   });
 }
 
@@ -57,6 +60,18 @@ export async function setEventCourse(lobbyId: string, courseId: string | null): 
 // admin). null puts them back on the event's course.
 export async function setPlayerCourse(lobbyId: string, userId: string, courseId: string | null): Promise<void> {
   await apiSetCourse({ lobbyId, target: 'player', userId, courseId });
+}
+
+// A team's Team Course (a team member, the host or an admin).
+export async function setTeamCourse(lobbyId: string, teamId: string, courseId: string | null): Promise<void> {
+  await apiSetCourse({ lobbyId, target: 'team', teamId, courseId });
+}
+
+// Creates a team and puts the caller in it.
+export async function createTeam(lobbyId: string, name: string): Promise<string> {
+  const { id } = await apiTeamCreate(lobbyId, name);
+  await apiTeamAssign(lobbyId, id);
+  return id;
 }
 
 // Admin only: one course for the whole event, replacing every Player Course.
@@ -194,6 +209,59 @@ export async function saveStrokes(
     holesPlayed,
     updatedAt: serverTimestamp(),
   });
+}
+
+export function subscribeToTeams(
+  lobbyId: string,
+  onChange: (teams: Team[]) => void,
+  onError?: (err: unknown) => void
+) {
+  return onSnapshot(
+    collection(db, 'lobbies', lobbyId, 'teams'),
+    (snap) => onChange(snap.docs.map(d => ({ id: d.id, ...d.data() } as Team))),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeToTeamCards(
+  lobbyId: string,
+  onChange: (cards: TeamCard[]) => void,
+  onError?: (err: unknown) => void
+) {
+  return onSnapshot(
+    collection(db, 'lobbies', lobbyId, 'teamCards'),
+    (snap) => onChange(snap.docs.map(d => ({ id: d.id, ...d.data() } as TeamCard))),
+    (err) => onError?.(err)
+  );
+}
+
+// Saves the holes this player changed on their team's card. A merge, so two
+// teammates entering different holes at once don't overwrite each other.
+// enteredBy records the caller against each hole they set. total and
+// holesPlayed are for display; Finish recomputes from strokes.
+export async function saveTeamHoles(
+  lobbyId: string,
+  teamId: string,
+  uid: string,
+  latest: TeamCard | undefined,
+  changes: Record<string, number>
+): Promise<void> {
+  const merged = { ...(latest?.strokes || {}), ...changes };
+  let total = 0;
+  let holesPlayed = 0;
+  for (const value of Object.values(merged)) {
+    if (Number.isInteger(value) && value > 0) {
+      total += value;
+      holesPlayed += 1;
+    }
+  }
+  await setDoc(doc(db, 'lobbies', lobbyId, 'teamCards', teamId), {
+    strokes: changes,
+    enteredBy: Object.fromEntries(Object.keys(changes).map((hole) => [hole, uid])),
+    total,
+    holesPlayed,
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
 }
 
 // Tells the server a score was saved, once the player stops tapping, so

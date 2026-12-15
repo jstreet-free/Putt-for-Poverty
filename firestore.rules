@@ -317,6 +317,42 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Team events. Teams are read like the roster; every change (create,
+      // join, move, balance, lock at Start) goes through POST /api/lobby so
+      // size limits and the host's powers are checked in one place.
+      match /teams/{teamId} {
+        allow read: if !lobbyData(lobbyId).isClosed ||
+                    (isSignedIn() &&
+                     (isAdmin() ||
+                      lobbyData(lobbyId).creatorId == request.auth.uid ||
+                      isLobbyMember(lobbyId, request.auth.uid)));
+        allow write: if false;
+      }
+
+      // One card per team in a team event. Any charged player on the team
+      // can enter a hole while the event is live, unless the team was too
+      // small to play (unable). enteredBy records who entered each hole.
+      match /teamCards/{teamId} {
+        allow read: if isSignedIn() &&
+                    (isLobbyMember(lobbyId, request.auth.uid) || isAdmin());
+
+        allow create, update: if isSignedIn() &&
+                              isChargedMember(lobbyId, request.auth.uid) &&
+                              get(/databases/$(database)/documents/lobbies/$(lobbyId)/members/$(request.auth.uid)).data.get('teamId', '') == teamId &&
+                              lobbyIsLive(lobbyId) &&
+                              get(/databases/$(database)/documents/lobbies/$(lobbyId)/teams/$(teamId)).data.get('unable', false) == false &&
+                              incoming().keys().hasOnly(['strokes', 'enteredBy', 'total', 'holesPlayed', 'updatedAt']) &&
+                              incoming().strokes is map &&
+                              incoming().strokes.size() <= lobbyData(lobbyId).holes &&
+                              incoming().enteredBy is map &&
+                              incoming().enteredBy.size() <= lobbyData(lobbyId).holes &&
+                              incoming().total is number && incoming().total >= 0 && incoming().total <= 270 &&
+                              incoming().holesPlayed is number && incoming().holesPlayed >= 0 && incoming().holesPlayed <= 18 &&
+                              incoming().updatedAt == request.time;
+
+        allow delete: if false;
+      }
+
       // Final standings, written once by finishLobby() on the server.
       match /results/{docId} {
         allow read: if isSignedIn() &&
