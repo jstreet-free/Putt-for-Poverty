@@ -17,7 +17,11 @@ import { DEFAULT_PAR } from '../scoring.js';
 //                     leaderboard shows the change. courseId null = back to
 //                     the event's course.
 //   target 'everyone' admin only: sets the event course and clears every
-//                     Player Course, so the whole field plays one card.
+//                     Player Course (or Team Course), so the whole field plays one card.
+//   target 'team'     team lobbies: a Team Course, which every member of the
+//                     team plays. A team member or the host until the team
+//                     has a score; an admin at any time. courseId null = the
+//                     event's course. (Team lobbies have no Player Courses.)
 //
 // courseId null on 'event' goes back to par 4 on every hole (no course yet).
 export default async function handler(req: any, res: any) {
@@ -31,8 +35,8 @@ export default async function handler(req: any, res: any) {
 
     const { lobbyId, target = 'event', userId, courseId } = req.body || {};
     if (typeof lobbyId !== 'string' || !lobbyId) throw new HttpError(400, 'lobbyId is required.');
-    if (target !== 'event' && target !== 'player' && target !== 'everyone') {
-      throw new HttpError(400, "target must be 'event', 'player' or 'everyone'.");
+    if (!['event', 'player', 'everyone', 'team'].includes(target)) {
+      throw new HttpError(400, "target must be 'event', 'player', 'team' or 'everyone'.");
     }
 
     const lobbyRef = db.collection('lobbies').doc(lobbyId);
@@ -48,9 +52,33 @@ export default async function handler(req: any, res: any) {
     const chosen = courseId === null ? null : await loadCourse(courseId);
     const pars = chosen ? parsForLobby(chosen.course, holes) : Array.from({ length: holes }, () => DEFAULT_PAR);
 
-    // Who has entered at least one score, from their scorecards.
-    const cardsSnap = await lobbyRef.collection('scorecards').get();
+    // Who has entered at least one score: players' scorecards, or in a team
+    // event the teams' cards (keyed by team id).
+    const teamEvent = !!lobby.format && lobby.format !== 'individual';
+    const cardsSnap = await lobbyRef.collection(teamEvent ? 'teamCards' : 'scorecards').get();
     const scored = new Set(cardsSnap.docs.filter((d) => Object.keys(d.data().strokes || {}).length > 0).map((d) => d.id));
+
+    if (teamEvent && target === 'player') {
+      throw new HttpError(400, 'In a team event the whole team plays one course: change the team\'s course instead.');
+    }
+
+    if (target === 'team') {
+      if (!teamEvent) throw new HttpError(400, 'This lobby has no teams.');
+      const teamRef = lobbyRef.collection('teams').doc(String(req.body.teamId || '-'));
+      if (!(await teamRef.get()).exists) throw new HttpError(404, 'Team not found.');
+      const me = (await lobbyRef.collection('members').doc(caller.uid).get()).data();
+      const allowed = admin || lobby.creatorId === caller.uid || me?.teamId === teamRef.id;
+      if (!allowed) throw new HttpError(403, "Only the team, the host or an admin can change the team's course.");
+      if (!admin && scored.has(teamRef.id)) {
+        throw new HttpError(409, 'This team has entered a score, so only an admin can change its course now.');
+      }
+      await teamRef.update({
+        course: chosen ? chosen.ref : FieldValue.delete(),
+        pars: chosen ? pars : FieldValue.delete(),
+        ...(scored.has(teamRef.id) ? { courseChangedByAdmin: true } : {}),
+      });
+      return res.status(200).json({ ok: true });
+    }
 
     if (target === 'player') {
       const playerId = typeof userId === 'string' && userId ? userId : caller.uid;
@@ -79,8 +107,9 @@ export default async function handler(req: any, res: any) {
     }
     if (target === 'event' && !admin) {
       if (lobby.creatorId !== caller.uid) throw new HttpError(403, 'Only the host can change the event course.');
-      const membersSnap = await lobbyRef.collection('members').get();
-      const onEventCourse = membersSnap.docs.filter((m) => !m.data().pars).map((m) => m.id);
+      const onEventCourse = teamEvent
+        ? (await lobbyRef.collection('teams').get()).docs.filter((t) => !t.data().pars).map((t) => t.id)
+        : (await lobbyRef.collection('members').get()).docs.filter((m) => !m.data().pars).map((m) => m.id);
       if (onEventCourse.some((id) => scored.has(id))) {
         throw new HttpError(409, 'Someone playing the event course has entered a score, so only an admin can change it now.');
       }
@@ -94,7 +123,8 @@ export default async function handler(req: any, res: any) {
     };
     const batch = db.batch();
     batch.update(lobbyRef, lobbyUpdate);
-    const membersSnap = await lobbyRef.collection('members').get();
+    // In a team event the "players" here are the teams.
+    const membersSnap = await lobbyRef.collection(teamEvent ? 'teams' : 'members').get();
     for (const m of membersSnap.docs) {
       const onEvent = target === 'everyone' || !m.data().pars;
       if (target === 'everyone') {

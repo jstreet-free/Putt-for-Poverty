@@ -4,6 +4,7 @@ import { getActiveLobbyId } from '../lobbies.js';
 import { loadCourse, parsForLobby } from '../courses.js';
 import { HttpError, sendError } from '../http.js';
 import { DEFAULT_PAR } from '../scoring.js';
+import { isTeamFormat } from '../teamScoring.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // excludes ambiguous O/0/I/1
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
@@ -25,7 +26,10 @@ export default async function handler(req: any, res: any) {
     const caller = await verifyCaller(req);
     if (!caller) throw new HttpError(401, 'Unauthorized');
 
-    const { name, isClosed, eventDate, holes, courseId } = req.body || {};
+    const { name, isClosed, eventDate, holes, courseId, format = 'individual' } = req.body || {};
+    if (format !== 'individual' && !isTeamFormat(format)) {
+      throw new HttpError(400, 'Unknown format.');
+    }
 
     if (typeof name !== 'string' || name.trim().length < 1 || name.trim().length > 99) {
       throw new HttpError(400, 'Lobby name must be 1-99 characters.');
@@ -70,6 +74,7 @@ export default async function handler(req: any, res: any) {
       isClosed,
       eventDate: eventTimestamp,
       holes,
+      format,
       pars,
       ...(chosen ? { course: chosen.ref } : {}),
       creatorId: caller.uid,

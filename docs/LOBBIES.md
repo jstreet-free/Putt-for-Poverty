@@ -58,7 +58,9 @@ block them from writing a scorecard or sharing location
 | `lobbies/{id}/members/{uid}` | server (join/add/create/set-pars); client can `delete` only (leave/kick, only while `scheduled`) | `chargeStatus` set at Start, or at join for a late joiner; `pars`/`club` only if the player set their own par |
 | `lobbies/{id}/locations/{uid}` | client (the player themself, only while `live` and charged) | live GPS, rounded to ~1m, one write per 15s/10m of movement |
 | `lobbies/{id}/scorecards/{uid}` | client (the player themself, only while `live` and charged) | raw per-hole strokes; `total`/`holesPlayed` recomputed authoritatively server-side at Finish, never trusted from the client |
-| `lobbies/{id}/results/final` | server (Finish) | the archived, ranked standings |
+| `lobbies/{id}/teams/{teamId}` | server only (`team-*` actions, Start) | team events: `name`, optional Team Course (`course` + `pars`); at Start `playingHandicap`, `players` (how many were charged), `unable` |
+| `lobbies/{id}/teamCards/{teamId}` | client (a charged player on that team, only while `live`, not if the team is `unable`) | the one card a team shares: `strokes`, `enteredBy` (hole → uid), display-only `total`/`holesPlayed`; merged per hole so teammates don't overwrite each other |
+| `lobbies/{id}/results/final` | server (Finish) | the archived, ranked standings; team events add `format`, `teamStandings` (net) and `teamStandingsGross` |
 | `lobbies/{id}/notifications/state` | server (`lobby-notifications`) | per player: what was last announced, when their score last changed, which quiet spell was already reminded about |
 | `users/{uid}/lobbyMemberships/{lobbyId}` | server (create/join); client can `delete` only | index used to find "my active lobby" without a collection-group query |
 | `users/{uid}/history/{lobbyId}` | server (Finish) | one entry per member per finished lobby, including spectators (`myPosition`/`myTotal: null`) — this is what survives lobby deletion |
@@ -112,6 +114,37 @@ covers reading courses and pars out of an Overpass response and fitting a course
 `test/notificationPlan.test.ts` covers which pushes are due). Stableford would
 be a change to `rankScorecards()` alone.
 
+**Team events** (`lobby.format`, chosen at creation; missing = `'individual'`).
+The first team format is the **Texas Scramble** (2-4 players, one ball, one
+card). Terms are in `CONTEXT.md`.
+
+- **Before Start** players make or join a team; the host or an admin can move
+  anyone, or **balance by handicap** (a snake draft that replaces the teams).
+  Each team can choose a Team Course; a team's players can change it until the
+  team scores, an admin any time (`courseChangedByAdmin`). Player Courses
+  aren't used in team events.
+- **Start is blocked** until every member is in a team. At Start each charged
+  member's handicap is snapshotted (`members.handicap`: an admin's
+  `handicapOverride` for this event, else the profile's), each team gets its
+  **Playing Handicap** (WHS scramble allowances: 4 players 25/20/15/10%,
+  3 players 30/20/10%, 2 players 35/15%, lowest handicap first; halved for
+  9 holes), teams with too few charged players are `unable`, and empty teams
+  are deleted. Teams then lock: nobody can join a live team event.
+- **Every player uses a credit.** Any player on the team enters the team's
+  score; the card records who entered each hole.
+- **Won on net.** Live, net is pro rata (`PH × holes played / holes`). Final
+  places are decided by **countback** over the last 9, 6, 3 and 1 holes (6, 3, 1
+  for 9 holes), to par and with the handicap shared the same way; a tie stays
+  shared only if every stretch is level. Gross standings are kept alongside.
+  Each member's history entry carries the team's place and net score, plus
+  `myTeam`.
+
+The logic is `rankTeams()` and `scramblePlayingHandicap()`, duplicated in
+`src/lib/teamScoring.ts` and `api/_lib/teamScoring.ts` (keep them identical;
+`test/teamScoring.test.ts` checks that and pins the rules). Four-Ball Better
+Ball or Team Stableford would be a new entry in `TEAM_FORMATS` and a new basis
+in `rankTeams()`.
+
 ## Server endpoints (`/api`)
 
 All POST, all require `Authorization: Bearer <Firebase ID token>` (the
@@ -135,7 +168,13 @@ free tier allows 12.
   own available credit and no other active lobby, and is charged at once if
   the lobby is `live`.
 - **`set-course`**: every course change, by `target`: `'event'`, `'player'`
-  (`courseId: null` = back to the event's) and `'everyone'` (admin only).
+  (`courseId: null` = back to the event's), `'team'` (with `teamId`) and
+  `'everyone'` (admin only).
+- **`team-create`**, **`team-assign`**, **`team-rename`**, **`team-delete`**,
+  **`team-balance`** (team events, while `scheduled`) and **`set-handicap`**
+  (admin; a handicap for this event only, also while `live`, which recomputes
+  the Playing Handicaps). Who may do what is at the top of
+  `api/_lib/lobbyActions/teams.ts`.
 - **`/api/courses`** `near` (map courses around a point) and `add` (a new
   course; unchecked unless an admin adds it; a map course already listed is
   returned, not added twice).

@@ -27,16 +27,17 @@ function lobbyAction<T>(action: string, body: Record<string, unknown>): Promise<
   return post<T>('/api/lobby', { action, ...body });
 }
 
-export function apiCreateLobby(input: { name: string; isClosed: boolean; eventDate: string; holes: 9 | 18; courseId?: string | null }) {
+export function apiCreateLobby(input: { name: string; isClosed: boolean; eventDate: string; holes: 9 | 18; courseId?: string | null; format?: string }) {
   return lobbyAction<{ id: string; shareCode: string | null }>('create', input);
 }
 
 // See api/_lib/lobbyActions/set-course.ts for what each target means and who may use it.
 export function apiSetCourse(input: {
   lobbyId: string;
-  target: 'event' | 'player' | 'everyone';
+  target: 'event' | 'player' | 'team' | 'everyone';
   courseId: string | null;
   userId?: string;
+  teamId?: string;
 }) {
   return lobbyAction<{ ok: true }>('set-course', input);
 }
@@ -63,4 +64,29 @@ export function apiNotifyLobby(lobbyId: string) {
 
 export function apiDeleteLobby(lobbyId: string) {
   return lobbyAction<{ ok: true }>('delete', { lobbyId });
+}
+
+// Team events: see api/_lib/lobbyActions/teams.ts for who may do what.
+export function apiTeamCreate(lobbyId: string, name: string) {
+  return lobbyAction<{ id: string }>('team-create', { lobbyId, name });
+}
+
+export function apiTeamAssign(lobbyId: string, teamId: string | null, userId?: string) {
+  return lobbyAction<{ ok: true }>('team-assign', { lobbyId, teamId, userId });
+}
+
+export function apiTeamRename(lobbyId: string, teamId: string, name: string) {
+  return lobbyAction<{ ok: true }>('team-rename', { lobbyId, teamId, name });
+}
+
+export function apiTeamDelete(lobbyId: string, teamId: string) {
+  return lobbyAction<{ ok: true }>('team-delete', { lobbyId, teamId });
+}
+
+export function apiTeamBalance(lobbyId: string, size: number) {
+  return lobbyAction<{ teams: number }>('team-balance', { lobbyId, size });
+}
+
+export function apiSetHandicap(lobbyId: string, userId: string, handicap: number | null) {
+  return lobbyAction<{ ok: true }>('set-handicap', { lobbyId, userId, handicap });
 }

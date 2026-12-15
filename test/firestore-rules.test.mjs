@@ -329,6 +329,76 @@ test('clients cannot read the lobby notification state', async () => {
   await assertFails(getDoc(doc(asPlayer, 'lobbies/lobby1/notifications/state')));
 });
 
+// --- Team events ---------------------------------------------------------
+
+async function seedLiveTeamLobby() {
+  await seedLiveLobbyWithChargedMember();
+  await seed(async (db) => {
+    await updateDoc(doc(db, 'lobbies/lobby1'), { format: 'scramble' });
+    await updateDoc(doc(db, 'lobbies/lobby1/members/' + PLAYER), { teamId: 'teamA' });
+    await updateDoc(doc(db, 'lobbies/lobby1/members/' + HOST), { teamId: 'teamB' });
+    await setDoc(doc(db, 'lobbies/lobby1/teams/teamA'), { name: 'Team A', playingHandicap: 3, unable: false });
+    await setDoc(doc(db, 'lobbies/lobby1/teams/teamB'), { name: 'Team B', playingHandicap: 0, unable: true });
+  });
+}
+
+function teamCard(uid, strokes = { 1: 4 }) {
+  return {
+    strokes,
+    enteredBy: Object.fromEntries(Object.keys(strokes).map((h) => [h, uid])),
+    total: Object.values(strokes).reduce((a, b) => a + b, 0),
+    holesPlayed: Object.keys(strokes).length,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+test('a team member CAN enter their team score (control)', async () => {
+  await seedLiveTeamLobby();
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(setDoc(doc(asPlayer, 'lobbies/lobby1/teamCards/teamA'), teamCard(PLAYER)));
+});
+
+test('a player cannot enter another team\'s score', async () => {
+  await seedLiveTeamLobby();
+  await seed(async (db) => {
+    await setDoc(doc(db, 'lobbies/lobby1/teams/teamC'), { name: 'Team C', unable: false });
+  });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'lobbies/lobby1/teamCards/teamC'), teamCard(PLAYER)));
+});
+
+test('a team too small to play cannot enter a score', async () => {
+  await seedLiveTeamLobby();
+  const asHost = testEnv.authenticatedContext(HOST).firestore();
+  await assertFails(setDoc(doc(asHost, 'lobbies/lobby1/teamCards/teamB'), teamCard(HOST)));
+});
+
+test('a team card cannot hold more holes than the event', async () => {
+  await seedLiveTeamLobby();
+  const strokes = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [String(i + 1), 4]));
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'lobbies/lobby1/teamCards/teamA'), teamCard(PLAYER, strokes)));
+});
+
+test('a team card cannot carry extra fields', async () => {
+  await seedLiveTeamLobby();
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'lobbies/lobby1/teamCards/teamA'), { ...teamCard(PLAYER), playingHandicap: 40 }));
+});
+
+test('players cannot create or edit teams directly', async () => {
+  await seedLiveTeamLobby();
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'lobbies/lobby1/teams/teamA'), { playingHandicap: 30 }));
+  await assertFails(setDoc(doc(asPlayer, 'lobbies/lobby1/teams/teamZ'), { name: 'Mine' }));
+});
+
+test('an outsider cannot read team cards', async () => {
+  await seedLiveTeamLobby();
+  const asOutsider = testEnv.authenticatedContext(OUTSIDER).firestore();
+  await assertFails(getDoc(doc(asOutsider, 'lobbies/lobby1/teamCards/teamA')));
+});
+
 // To run these tests locally:
 //   1. npx firebase-tools emulators:start --only firestore
 //   2. In another terminal: node --test test/firestore-rules.test.mjs

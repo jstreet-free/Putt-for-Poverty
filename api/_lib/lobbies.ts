@@ -70,6 +70,10 @@ export async function addPlayerToLobby(
     if (!lobbySnap.exists) throw new HttpError(404, 'Lobby not found.');
     const lobby = lobbySnap.data()!;
     assertJoinable(lobby);
+    // Teams are locked at Start, so nobody can arrive in a team event late.
+    if (lobby.format && lobby.format !== 'individual' && lobby.status === 'live') {
+      throw new HttpError(409, 'Teams are already set for this event, so it can no longer be joined.');
+    }
 
     if (memberSnap.exists) return { alreadyMember: true, charged: false };
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { collection, doc, getDoc, getDocs, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import {
@@ -19,6 +19,8 @@ import { LiveLobbyView } from '../components/lobby/LiveLobbyView';
 import { PushPrompt } from '../components/lobby/PushPrompt';
 import { CoursePicker, HostCoursePanel, MyCoursePanel, PlayerCoursesAdmin, UncheckedBadge } from '../components/lobby/CoursePanels';
 import { StandingsList } from '../components/lobby/StandingsList';
+import { formatLabel, TeamsPanel, TeamStandingsList, teamStartProblem, useTeams } from '../components/lobby/Teams';
+import { isTeamFormat, LobbyFormat, TEAM_FORMATS } from '../lib/teamScoring';
 import { DEFAULT_PAR, formatToPar, getPars } from '../lib/lobbyScoring';
 
 const FIFTEEN_MIN_MS = 15 * 60 * 1000;
@@ -153,9 +155,15 @@ export function Lobbies({ user, participant, isAdmin }: LobbiesProps) {
     return () => { active = false; };
   }, [lobbies, user]);
 
-  const selectedLobby = lobbies.find(l => l.id === selectedLobbyId) || null;
+  // The list only holds scheduled and live lobbies, so a lobby that finishes
+  // while it's open would vanish with its final standings. Keep the open one
+  // until it's closed: the modal follows the lobby document itself.
+  const lastSelected = useRef<Lobby | null>(null);
+  const listed = lobbies.find(l => l.id === selectedLobbyId) || null;
+  if (listed) lastSelected.current = listed;
+  const selectedLobby = listed ?? (lastSelected.current?.id === selectedLobbyId ? lastSelected.current : null);
 
-  const handleCreateLobby = async (data: { name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId: string | null }) => {
+  const handleCreateLobby = async (data: { name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId: string | null; format: LobbyFormat }) => {
     if (!user || !participant) return;
     setCreateError(null);
     try {
@@ -320,7 +328,7 @@ function LobbyCard({ lobby, memberCount, memberPreview, isMine, onOpen }: {
             </div>
             <div className="min-w-0">
               <h3 className="font-black text-slate-900 text-xl leading-tight line-clamp-2 break-words">{lobby.name}</h3>
-              <p className="text-xs text-slate-400 font-bold">{d ? formatTime(d) : ''} · {lobby.holes || 18} holes</p>
+              <p className="text-xs text-slate-400 font-bold">{d ? formatTime(d) : ''} · {lobby.holes || 18} holes{formatLabel(lobby) ? ` · ${formatLabel(lobby)}` : ''}</p>
             </div>
           </div>
           <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -383,12 +391,13 @@ function LobbyCard({ lobby, memberCount, memberPreview, isMine, onOpen }: {
 
 function CreateLobbyModal({ onClose, onSubmit, error }: {
   onClose: () => void;
-  onSubmit: (data: { name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId: string | null }) => Promise<void>;
+  onSubmit: (data: { name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId: string | null; format: LobbyFormat }) => Promise<void>;
   error: string | null;
 }) {
   const [name, setName] = useState('');
   const [isClosed, setIsClosed] = useState(false);
   const [holes, setHoles] = useState<9 | 18>(18);
+  const [format, setFormat] = useState<LobbyFormat>('individual');
   const [course, setCourse] = useState<Course | null>(null);
   const [pickingCourse, setPickingCourse] = useState(false);
   const minDate = new Date(Date.now() + 15 * 60 * 1000);
@@ -412,6 +421,7 @@ function CreateLobbyModal({ onClose, onSubmit, error }: {
         eventDate: parsed,
         holes,
         courseId: course?.id ?? null,
+        format,
       });
     } catch {
       setSaving(false);
@@ -419,15 +429,15 @@ function CreateLobbyModal({ onClose, onSubmit, error }: {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] overflow-y-auto flex items-start sm:items-center justify-center p-4">
       <motion.div
         initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
         onClick={onClose}
-        className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+        className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
       />
       <motion.div
         initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
-        className="relative w-full max-w-md bg-white rounded-[2.5rem] p-8 shadow-2xl space-y-6"
+        className="relative my-auto w-full max-w-md bg-white rounded-[2.5rem] p-6 sm:p-8 shadow-2xl space-y-6"
       >
         <div className="flex items-start justify-between">
           <h3 className="text-2xl font-black text-slate-900 tracking-tighter">CREATE LOBBY</h3>
@@ -476,6 +486,29 @@ function CreateLobbyModal({ onClose, onSubmit, error }: {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">Format</label>
+            <div className="grid grid-cols-2 gap-3">
+              {([['individual', 'Individual'], ['scramble', TEAM_FORMATS.scramble.label]] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setFormat(value)}
+                  className={`p-3.5 rounded-2xl font-black text-sm border-2 transition-colors ${
+                    format === value ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-50 border-slate-100 text-slate-600'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-slate-400 font-medium pl-1">
+              {format === 'scramble'
+                ? `Teams of ${TEAM_FORMATS.scramble.minSize}-${TEAM_FORMATS.scramble.maxSize} play one ball and share one card; lowest net score wins. Teams lock at Start, so nobody can join once it's live.`
+                : 'Everyone plays their own ball and keeps their own card.'}
+            </p>
           </div>
 
           <div className="space-y-2">
@@ -687,6 +720,8 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
   const hasCredit = !!participant && (participant.paidRounds || 0) > (participant.usedRounds || 0);
   const canManage = isCreator || isAdmin;
   const canSeeRoster = !membersError;
+  const teamEvent = isTeamFormat(lobby.format);
+  const { teams } = useTeams(teamEvent && lobby.status === 'scheduled' ? lobby.id : null, false);
 
   const eventMs = lobbyStartMs(lobby);
   const expiresMs = toDate(lobby.expiresAt)?.getTime() ?? 0;
@@ -879,6 +914,7 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
   };
 
   const startAvailable = now >= canStartWindowOpensAt && !isPastExpiry;
+  const startProblem = lobby.status === 'scheduled' ? teamStartProblem(lobby, members, teams) : null;
   const isSpectator = lobby.status === 'live' && !!myMember && myMember.chargeStatus !== 'charged';
 
   // Creator/admin share panel — shown while scheduled and while live, since
@@ -944,7 +980,7 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
             )}
             <p className="text-sm text-slate-400 font-medium flex items-center gap-1">
               <Calendar size={12} />
-              {formatDateTime(lobby.eventDate)} · {lobby.holes || 18} holes
+              {formatDateTime(lobby.eventDate)} · {lobby.holes || 18} holes{formatLabel(lobby) ? ` · ${formatLabel(lobby)}` : ''}
             </p>
           </div>
           <button onClick={onClose} className="text-slate-300 hover:text-slate-600 transition-colors shrink-0">
@@ -980,7 +1016,9 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
         {lobby.status === 'finished' && (
           <div className="space-y-4">
             {result ? (
-              <StandingsList standings={result.standings} currentUserId={user.uid} />
+              result.teamStandings
+                ? <TeamStandingsList result={result} myTeamId={myMember?.teamId} />
+                : <StandingsList standings={result.standings} currentUserId={user.uid} />
             ) : (
               <div className="text-center py-6 text-slate-400"><Loader2 className="animate-spin mx-auto" size={20} /></div>
             )}
@@ -1022,6 +1060,8 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
             <Radio size={24} className="mx-auto text-rose-400" />
             {isPastExpiry ? (
               <p className="text-sm font-bold text-slate-500">This event's window has ended — it can no longer be joined.</p>
+            ) : teamEvent ? (
+              <p className="text-sm font-bold text-slate-500">This team event has started and its teams are locked, so it can't be joined now.</p>
             ) : (
               <>
                 <p className="text-sm font-bold text-slate-500">
@@ -1049,7 +1089,7 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
         )}
         {lobby.status === 'live' && sharePanel}
         {lobby.status === 'live' && canManage && !isPastExpiry && <AddPlayerPanel lobby={lobby} members={members} />}
-        {lobby.status === 'live' && isAdmin && !isPastExpiry && <PlayerCoursesAdmin lobby={lobby} members={members} />}
+        {lobby.status === 'live' && isAdmin && !isPastExpiry && !teamEvent && <PlayerCoursesAdmin lobby={lobby} members={members} />}
 
         {/* --- Scheduled: the normal management view --- */}
         {lobby.status === 'scheduled' && (
@@ -1184,12 +1224,17 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
             {/* Host: the event's course (until chosen, par 4 on every hole) */}
             {canManage && !isPastExpiry && <HostCoursePanel lobby={lobby} />}
 
+            {/* Team event: teams, each with its Team Course */}
+            {teamEvent && canSeeRoster && !isPastExpiry && (
+              <TeamsPanel lobby={lobby} members={members} currentUserId={user.uid} canManage={canManage} isAdmin={isAdmin} />
+            )}
+
             {/* Player: their own course, if they'll be somewhere else */}
-            {myMember && !isPastExpiry && (
+            {!teamEvent && myMember && !isPastExpiry && (
               <MyCoursePanel lobby={lobby} member={myMember} suggest={false} />
             )}
 
-            {isAdmin && !isPastExpiry && <PlayerCoursesAdmin lobby={lobby} members={members} />}
+            {isAdmin && !isPastExpiry && !teamEvent && <PlayerCoursesAdmin lobby={lobby} members={members} />}
 
             {/* Host: start the event */}
             {canManage && !isPastExpiry && (
@@ -1203,9 +1248,10 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
                     ? 'Everyone with an available credit will be charged the instant you press Start.'
                     : `Available from ${formatTime(new Date(canStartWindowOpensAt))} (15 min before the scheduled time).`}
                 </p>
+                {startProblem && <p className="text-xs text-amber-300 font-bold">{startProblem}</p>}
                 <button
                   onClick={handleStart}
-                  disabled={busy || !startAvailable}
+                  disabled={busy || !startAvailable || !!startProblem}
                   className="w-full flex items-center justify-center gap-2 bg-emerald-500 text-white p-3.5 rounded-xl font-black text-sm uppercase hover:bg-emerald-400 transition-colors disabled:opacity-40"
                 >
                   {busy ? <Loader2 size={16} className="animate-spin" /> : <PlayCircle size={16} />}

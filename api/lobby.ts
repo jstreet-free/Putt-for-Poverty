@@ -5,6 +5,7 @@ import startLobby from './_lib/lobbyActions/start-lobby.js';
 import finishLobby from './_lib/lobbyActions/finish-lobby.js';
 import deleteLobby from './_lib/lobbyActions/delete-lobby.js';
 import setCourse from './_lib/lobbyActions/set-course.js';
+import { setHandicap, teamAssign, teamBalance, teamCreate, teamDelete, teamRename } from './_lib/lobbyActions/teams.js';
 
 // Every lobby action, behind one serverless function: Vercel's free plan
 // allows 12 functions per deployment, so each action is a module under
@@ -17,6 +18,12 @@ const ACTIONS: Record<string, (req: any, res: any) => Promise<unknown>> = {
   finish: finishLobby,
   delete: deleteLobby,
   'set-course': setCourse,
+  'team-create': teamCreate,
+  'team-assign': teamAssign,
+  'team-rename': teamRename,
+  'team-delete': teamDelete,
+  'team-balance': teamBalance,
+  'set-handicap': setHandicap,
 };
 
 export default async function handler(req: any, res: any) {

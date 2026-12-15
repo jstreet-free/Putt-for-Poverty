@@ -1,3 +1,5 @@
+import type { LobbyFormat, TeamStandingRow } from './lib/teamScoring';
+
 export interface Participant {
   id: string;
   userId: string;
@@ -162,6 +164,7 @@ export interface Lobby {
   course?: CourseRef | null; // the event's course; missing = no course yet (par 4 everywhere)
   club?: CourseRef | null;   // pre-Course-List name for `course`, on old lobbies
   status: LobbyStatus;
+  format?: LobbyFormat; // missing = 'individual' (every lobby before team golf)
   startedAt?: any;
   finishedAt?: any;
   expiresAt: any; // when it should be expired/finished if nobody acts
@@ -184,6 +187,33 @@ export interface LobbyMember {
   course?: CourseRef | null;
   club?: CourseRef | null;        // pre-Course-List name for `course`
   courseChangedByAdmin?: boolean; // an admin changed it after they'd scored
+  teamId?: string | null;         // team events: the player's team
+  handicap?: number;              // snapshot taken at Start (override, else profile)
+  handicapOverride?: number;      // an admin's figure for this event only
+}
+
+// A side in a team event. Created and changed only through POST /api/lobby.
+export interface Team {
+  id: string;
+  name: string;
+  createdBy?: string;
+  course?: CourseRef | null;      // the Team Course; missing = the event's course
+  pars?: number[];
+  courseChangedByAdmin?: boolean;
+  // Set at Start:
+  players?: number;               // how many were charged (played)
+  playingHandicap?: number;
+  unable?: boolean;               // fewer players than the format needs
+}
+
+// The one scorecard a team shares. Any player on the team can enter a hole.
+export interface TeamCard {
+  id: string; // == teamId
+  strokes: Record<string, number>;
+  enteredBy: Record<string, string>; // hole -> userId of whoever entered it
+  total: number;
+  holesPlayed: number;
+  updatedAt: any;
 }
 
 export interface Scorecard {
@@ -220,14 +250,18 @@ export interface LobbyResult {
   finishedAt: any;
   holes: 9 | 18;
   standings: StandingRow[];
+  format?: LobbyFormat;
+  teamStandings?: TeamStandingRow[];      // net: how a team event is won
+  teamStandingsGross?: TeamStandingRow[]; // shown alongside
 }
 
 export interface HistoryEntry extends LobbyResult {
   myStatus: StandingStatus | 'spectator';
   myPosition: number | null;
   myTotal: number | null;
-  myToPar: number | null;
-  playerCount: number;
+  myToPar: number | null; // net, in a team event
+  playerCount: number;     // teams, in a team event
+  myTeam?: { teamId: string; name: string; grossToPar: number; playingHandicap: number } | null;
 }
 
 // Live GPS shared inside a lobby, only while its event is running.
