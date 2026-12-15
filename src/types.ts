@@ -126,9 +126,26 @@ export interface AdminWarning {
 
 export type LobbyStatus = 'scheduled' | 'live' | 'finished' | 'expired';
 
-// A golf course a par was taken from, as found from the player's location
-// (see src/lib/clubLocator.ts). `id` is stable per OpenStreetMap course.
-export interface ClubRef {
+// A course in the Course List (courses/{id}). See CONTEXT.md.
+export interface Course {
+  id: string;
+  name: string;
+  holes: 9 | 18;
+  pars: number[];   // one per hole, always complete
+  checked: boolean; // an admin has confirmed the pars; false = Unchecked Course
+  source: 'map' | 'typed';
+  lat?: number;
+  lng?: number;
+  addedBy: string;
+  addedByName: string;
+  createdAt: string;
+  checkedBy?: string;
+  checkedAt?: string;
+}
+
+// What a lobby or member stores about the course it plays; the pars are
+// copied next to it, so later edits to the course don't change a round.
+export interface CourseRef {
   id: string;
   name: string;
 }
@@ -142,7 +159,8 @@ export interface Lobby {
   eventDate: any; // Firestore Timestamp
   holes: 9 | 18;
   pars?: number[]; // one per hole; missing on lobbies created before pars existed (treated as all 4s)
-  club?: ClubRef | null; // the course the event's par came from, if it was looked up
+  course?: CourseRef | null; // the event's course; missing = no course yet (par 4 everywhere)
+  club?: CourseRef | null;   // pre-Course-List name for `course`, on old lobbies
   status: LobbyStatus;
   startedAt?: any;
   finishedAt?: any;
@@ -160,10 +178,12 @@ export interface LobbyMember {
   joinedAt: any;
   chargeStatus?: 'charged' | 'insufficient_credit' | 'no_participant_record';
   chargedAt?: any;
-  // The player's own par, for when they're playing a different club from the
-  // rest of the event. Missing = they play to the lobby's pars.
+  // The player's Player Course, when they're not playing the event's course,
+  // and its pars. Missing = they play the lobby's course.
   pars?: number[];
-  club?: ClubRef | null; // where that par came from (today's course, not their home golfClub)
+  course?: CourseRef | null;
+  club?: CourseRef | null;        // pre-Course-List name for `course`
+  courseChangedByAdmin?: boolean; // an admin changed it after they'd scored
 }
 
 export interface Scorecard {

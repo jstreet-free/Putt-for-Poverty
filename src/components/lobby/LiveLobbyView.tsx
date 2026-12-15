@@ -3,8 +3,7 @@ import { Lobby, LobbyMember } from '../../types';
 import { Scorecard } from './Scorecard';
 import { LobbyLeaderboard } from './LobbyLeaderboard';
 import { LobbyMap } from './LobbyMap';
-import { HostParPanel } from './ParEditor';
-import { MyParPanel } from './MyParPanel';
+import { HostCoursePanel, MyCoursePanel } from './CoursePanels';
 import { getPlayerPars, sumPars } from '../../lib/lobbyScoring';
 import { Trophy, MapPin, Target, Flag, Loader2, ClipboardList } from 'lucide-react';
 
@@ -21,7 +20,7 @@ export function LiveLobbyView({ lobby, members, currentUser, isSpectator, canMan
 }) {
   const [tab, setTab] = useState<Tab>(isSpectator ? 'leaderboard' : 'scorecard');
   const myMember = members.find((m) => m.id === currentUser.uid);
-  // This player's own par if they've set one for their club, else the event's.
+  // This player's Player Course pars if they have one, else the event's.
   const pars = getPlayerPars(lobby, myMember);
   const [showPars, setShowPars] = useState(false);
 
@@ -48,10 +47,10 @@ export function LiveLobbyView({ lobby, members, currentUser, isSpectator, canMan
         ))}
       </div>
 
-      {/* Kept mounted across tabs so its club lookup and "not now" stick. */}
+      {/* Kept mounted across tabs so its location check and "not now" stick. */}
       {!isSpectator && myMember && (
         <div className={tab === 'scorecard' ? '' : 'hidden'}>
-          <MyParPanel lobby={lobby} member={myMember} autoDetect />
+          <MyCoursePanel lobby={lobby} member={myMember} suggest />
         </div>
       )}
       {tab === 'scorecard' && (
@@ -76,9 +75,9 @@ export function LiveLobbyView({ lobby, members, currentUser, isSpectator, canMan
             className="w-full flex items-center justify-center gap-2 bg-slate-100 text-slate-600 p-3 rounded-xl font-black text-xs uppercase hover:bg-slate-200 transition-colors"
           >
             <ClipboardList size={14} />
-            {showPars ? 'Hide event par' : 'Edit event par'}
+            {showPars ? 'Hide event course' : 'Event course'}
           </button>
-          {showPars && <HostParPanel lobby={lobby} />}
+          {showPars && <HostCoursePanel lobby={lobby} />}
         </div>
       )}
 

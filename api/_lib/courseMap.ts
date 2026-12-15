@@ -1,23 +1,21 @@
-import { ClubRef } from '../types';
-import { DEFAULT_PAR, MAX_PAR, MIN_PAR } from './lobbyScoring';
+import { HttpError } from './http.js';
+import { MAX_PAR, MIN_PAR } from './scoring.js';
 
-// Works out which golf course a player is standing on, and its par per hole,
-// from OpenStreetMap (the same map data the app's geocoding already uses).
+// Looks up golf courses near a point in OpenStreetMap, for adding a course
+// to the Course List. Server-side only, and only when someone adds a course:
+// rounds never depend on it (docs/adr/0001-course-list-over-live-map-lookup.md).
 // Courses are `leisure=golf_course` areas; their holes are `golf=hole` ways
-// tagged with `ref` (hole number) and `par`. Coverage is good for well-known
-// courses and patchy elsewhere, so a result always says how many holes the
-// map actually had a par for, and the player fills in or corrects the rest.
+// tagged with `ref` (hole number) and `par`. Coverage is patchy, so a result
+// says which holes the map had a par for and the player fills in the rest.
 
-export interface DetectedCourse extends ClubRef {
-  inside: boolean;   // the player is within the course boundary, not just near it
-  distanceM: number; // from the player to the course's centre
+export interface MapCourse {
+  id: string;        // stable per OpenStreetMap course, e.g. osm-way-123
+  name: string;
+  inside: boolean;   // the point is within the course boundary, not just near it
+  distanceM: number; // from the point to the course's centre
+  lat?: number;
+  lng?: number;
   holePars: Record<number, number>; // hole number -> par, only holes the map has a par for
-}
-
-export class ClubLookupError extends Error {
-  constructor(public reason: 'unsupported' | 'denied' | 'position' | 'lookup', message: string) {
-    super(message);
-  }
 }
 
 // The main Overpass instance is often busy; the mirror serves the same data.
@@ -28,21 +26,8 @@ const OVERPASS_ENDPOINTS = [
 export const SEARCH_RADIUS_M = 1500;
 const REQUEST_TIMEOUT_MS = 20_000;
 
-export function getCurrentPosition(): Promise<{ lat: number; lng: number }> {
-  return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) {
-      reject(new ClubLookupError('unsupported', "This browser can't share your location."));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      (err) => reject(err.code === err.PERMISSION_DENIED
-        ? new ClubLookupError('denied', 'Location access is off. Allow it in your browser to find your club.')
-        : new ClubLookupError('position', "Couldn't get your location. Try again in a moment.")),
-      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 }
-    );
-  });
-}
+// Public Overpass servers turn away anonymous scripts, so say who's asking.
+const USER_AGENT = 'PuttForPoverty/1.0 (charity golf course lookup; https://putt-for-poverty.vercel.app)';
 
 // One request: the courses the point is inside (listed first, before a
 // "split" marker) and near, each followed by the holes mapped within it.
@@ -70,7 +55,8 @@ async function runOverpass(query: string): Promise<any[]> {
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
-        body: new URLSearchParams({ data: query }),
+        headers: { 'User-Agent': USER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ data: query }).toString(),
         signal: controller.signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -86,7 +72,7 @@ async function runOverpass(query: string): Promise<any[]> {
       clearTimeout(timer);
     }
   }
-  throw new ClubLookupError('lookup', "Couldn't reach the course map right now. Try again in a minute.");
+  throw new HttpError(503, "Couldn't reach the course map right now. Add the course by typing its par instead, or try again in a minute.");
 }
 
 function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
@@ -122,7 +108,7 @@ function holeParsOf(holes: any[], centre?: { lat: number; lon: number }): Record
   return Object.fromEntries([...best].map(([ref, v]) => [ref, v.par]));
 }
 
-export function parseCourses(elements: any[], lat: number, lng: number): DetectedCourse[] {
+export function parseCourses(elements: any[], lat: number, lng: number): MapCourse[] {
   const splitAt = elements.findIndex((el) => el.type === 'split');
   const insideKeys = new Set(elements.slice(0, Math.max(splitAt, 0)).map((el) => `${el.type}-${el.id}`));
 
@@ -137,12 +123,14 @@ export function parseCourses(elements: any[], lat: number, lng: number): Detecte
   }
 
   const here = { lat, lon: lng };
-  const courses: DetectedCourse[] = [];
+  const courses: MapCourse[] = [];
   for (const venue of venues) {
     const venueName = venue.tags.name || venue.tags['name:en'] || 'Unnamed golf course';
     const base = {
       inside: insideKeys.has(venue.key),
       distanceM: venue.center ? Math.round(distanceM(here, venue.center)) : 0,
+      lat: venue.center?.lat,
+      lng: venue.center?.lon,
     };
 
     // One area can hold several courses (e.g. a 54-hole resort), told apart
@@ -181,50 +169,6 @@ export function parseCourses(elements: any[], lat: number, lng: number): Detecte
   );
 }
 
-// Lookups are cached per ~100m for the session, so reopening a panel or
-// several panels on one screen don't each hit the public Overpass servers.
-const lookupCache = new Map<string, Promise<DetectedCourse[]>>();
-
-export async function findCoursesNear(lat: number, lng: number): Promise<DetectedCourse[]> {
-  const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
-  let pending = lookupCache.get(key);
-  if (!pending) {
-    pending = runOverpass(buildQuery(lat, lng)).then((elements) => parseCourses(elements, lat, lng));
-    lookupCache.set(key, pending);
-    pending.catch(() => lookupCache.delete(key));
-  }
-  return pending;
-}
-
-// Courses at or near where the player is right now, best match first.
-export async function detectNearbyCourses(): Promise<DetectedCourse[]> {
-  const { lat, lng } = await getCurrentPosition();
-  return findCoursesNear(lat, lng);
-}
-
-// The course's par for each of the lobby's holes. A 9-hole course played as
-// 18 goes round twice, so holes 10-18 repeat 1-9 — a course counts as 9-hole
-// when it has a front nine and at most a couple of strays numbered 10+
-// (holes of a neighbouring course that cross its boundary). Any hole the map
-// has no par for keeps the fallback's (normally what the player has already).
-export function buildParTable(holePars: Record<number, number>, holes: 9 | 18, fallback: number[]): { pars: number[]; fromMap: number } {
-  const mapped = Object.keys(holePars).map(Number);
-  const front = mapped.filter((h) => h <= 9).length;
-  const back = mapped.filter((h) => h >= 10 && h <= 18).length;
-  const nineHoleCourse = front >= 5 && back <= 2;
-  let fromMap = 0;
-  const pars = Array.from({ length: holes }, (_, i) => {
-    const hole = i + 1;
-    const par = nineHoleCourse && hole > 9 ? holePars[hole - 9] : holePars[hole];
-    if (par !== undefined) {
-      fromMap += 1;
-      return par;
-    }
-    return fallback[i] ?? DEFAULT_PAR;
-  });
-  return { pars, fromMap };
-}
-
-export function formatDistance(meters: number): string {
-  return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1)} km`;
+export async function findMapCoursesNear(lat: number, lng: number): Promise<MapCourse[]> {
+  return parseCourses(await runOverpass(buildQuery(lat, lng)), lat, lng);
 }

@@ -1,0 +1,28 @@
+import createLobby from './_lib/lobbyActions/create-lobby.js';
+import joinLobby from './_lib/lobbyActions/join-lobby.js';
+import addLobbyMember from './_lib/lobbyActions/add-lobby-member.js';
+import startLobby from './_lib/lobbyActions/start-lobby.js';
+import finishLobby from './_lib/lobbyActions/finish-lobby.js';
+import deleteLobby from './_lib/lobbyActions/delete-lobby.js';
+import setCourse from './_lib/lobbyActions/set-course.js';
+
+// Every lobby action, behind one serverless function: Vercel's free plan
+// allows 12 functions per deployment, so each action is a module under
+// _lib/lobbyActions/ instead of its own endpoint. POST { action, ...body }.
+const ACTIONS: Record<string, (req: any, res: any) => Promise<unknown>> = {
+  create: createLobby,
+  join: joinLobby,
+  'add-member': addLobbyMember,
+  start: startLobby,
+  finish: finishLobby,
+  delete: deleteLobby,
+  'set-course': setCourse,
+};
+
+export default async function handler(req: any, res: any) {
+  const action = ACTIONS[req.body?.action];
+  if (!action) {
+    return res.status(400).json({ error: `action must be one of: ${Object.keys(ACTIONS).join(', ')}.` });
+  }
+  return action(req, res);
+}

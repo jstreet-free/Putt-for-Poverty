@@ -31,14 +31,14 @@ transaction — either every member gets resolved and the lobby goes live, or
 none of it happens).
 
 **The one exception is joining a lobby that's already live.** Start has
-already run, so `join-lobby` charges the late joiner itself, in the same
+already run, so `join` charges the late joiner itself, in the same
 transaction that writes their member doc (`chargeStatus: 'charged'`).
 Joining needs an available credit anyway, so a late joiner is never a
 spectator. A lobby stays joinable, scheduled or live, until its `expiresAt`.
 
 **A user may be in only one lobby with status `scheduled` or `live` at a
 time.** `api/_lib/lobbies.ts`'s `getActiveLobbyId()` enforces this on both
-create and join by reading the user's own membership index
+create and join (inside the join transaction) by reading the user's own membership index
 (`users/{uid}/lobbyMemberships`) — cheap, and doesn't need a Firestore index
 of its own.
 
@@ -70,34 +70,33 @@ change it during the event). A player's score is their strokes minus the par
 of the holes they've played, so the leaderboard shows `-3`, `E`, `+5`. The
 lowest score to par wins, and tied players share a position (`T2`).
 
-**Each player can have their own par.** Players in one event may be at
-different clubs, so the lobby's `pars` is only the *event* par — what anyone
-without their own plays to. A player can set their own on their member doc
-(`pars` + `club`), which only changes their card; they're scored on it live
-and at Finish (`getPlayerPars()`), and the leaderboard shows the club and par
-next to their name so it's visible to everyone. Who can change what (all via
-`set-lobby-pars`, while `scheduled` or `live`):
+**Every par comes from the Course List.** `courses/{id}` holds each course's
+name, 9 or 18 holes, a complete par for every hole, and whether an admin has
+checked it (see `CONTEXT.md` and `docs/adr/0001`). Choosing a course copies
+its par onto the lobby (`course` + `pars`) or a member, so later edits to the
+course never change a round already set up. A 9-hole course in an 18-hole
+lobby is played twice; an 18-hole course in a 9-hole lobby is its front nine
+(`parsForLobby()`, in `api/_lib/courses.ts` and `src/lib/courseMath.ts`: keep
+them identical). A lobby with no course plays par 4 on every hole.
 
-- **The player** — their own par, or drop it to go back to the event's.
-- **The host** — the event par. Players on their own par keep it.
-- **An admin** — any player's par, and **Apply to everyone**, which sets the
-  event par and clears every player's own in one batch. The admin panel
-  ("Players' par") shows on the lobby whether or not the admin is playing.
+**Each player can have their own course** (a Player Course), when they're
+not at the event's. Who can change what, through the `set-course` action:
 
-**Finding the club from the player's location.** `src/lib/clubLocator.ts`
-takes the browser's position and asks OpenStreetMap's Overpass API (one
-request, with a mirror as fallback) for the `leisure=golf_course` areas the
-player is inside or within 1.5 km of, plus each course's `golf=hole` ways
-(`ref` = hole number, `par`). A resort mapped as one area with several
-courses is split by the holes' `golf:course:name`. The course's par fills
-the editor; holes the map has no par for keep the current value, and the UI
-says how many holes came from the map, because coverage varies (e.g. St
-Andrews' Old Course and the Belfry's Brabazon are fully mapped, while the
-Belfry's PGA National has its holes but no pars). During a live event the
-player's panel looks the club up on its own and, if its par differs from
-theirs, offers it in one tap. It's never applied silently, because their
-score to par would jump mid-round. The host gets the same "Find my club"
-button for the event par, including when creating a lobby.
+- **The player**: their own course, until they've entered a score.
+- **The host**: the event course, until someone playing it has entered a score.
+- **An admin**: any of it, at any time, and **everyone on one course**. A
+  change made after the player scored sets `courseChangedByAdmin`, which the
+  leaderboard shows.
+
+**Adding a course.** A player who can't find their course adds it: found on
+the map (`api/_lib/courseMap.ts` asks OpenStreetMap's Overpass servers, from
+the server, identifying the app) or typed in. Missing holes are filled in by
+hand before it's added. A player's course is **unchecked** (badged on the
+leaderboard) until an admin checks it in Admin > Courses; an admin's is
+checked at once. The map is only ever asked when someone adds a course.
+During a live round the player's panel compares their location with the
+listed courses and, if they're standing at a different one, offers it in one
+tap. It's never switched for them.
 
 - **Live:** everyone who has started is ranked on score to par so far, with
   "thru N" alongside. Players who haven't started sit at the bottom with no
@@ -108,8 +107,8 @@ button for the event par, including when creating a lobby.
 The logic is `rankScorecards()`, `tallyStrokes()` and `getPlayerPars()`, duplicated in
 `src/lib/lobbyScoring.ts` (client) and `api/_lib/scoring.ts` (server). Keep the
 two identical. `test/scoring.test.ts` pins the behavior down (run with
-`node --import tsx --test test/scoring.test.ts`; `test/clubLocator.test.ts`
-covers reading courses and pars out of an Overpass response, and
+`node --import tsx --test test/scoring.test.ts`; `test/courseMap.test.ts`
+covers reading courses and pars out of an Overpass response and fitting a course's par to a lobby, and
 `test/notificationPlan.test.ts` covers which pushes are due). Stableford would
 be a change to `rankScorecards()` alone.
 
@@ -117,36 +116,41 @@ be a change to `rankScorecards()` alone.
 
 All POST, all require `Authorization: Bearer <Firebase ID token>` (the
 client sends this via `src/lib/lobbyApi.ts`), all return `{ error }` JSON on
-failure with a real status code.
+failure with a real status code. Every lobby action goes to **`/api/lobby`**
+with an `action` field (the code for each is in `api/_lib/lobbyActions/`), and
+course actions go to **`/api/courses`**: one function each, because Vercel's
+free tier allows 12.
 
-- **`create-lobby`** — validates the request, the caller's credit, and that
+- **`create`**: validates the request, the caller's credit, and that
   they have no other active lobby; writes the lobby + creator's member doc +
-  membership index entry (+ invite code if closed) in one batch.
-- **`join-lobby`** — same validation, plus the invite code check for closed
+  membership index entry (+ invite code if closed) in one batch. Optional
+  `courseId` from the Course List.
+- **`join`**: same validation, plus the invite code check for closed
   lobbies; no-ops (200) if already a member. Works while `scheduled` or
   `live` (until `expiresAt`); joining a `live` lobby charges the credit
   immediately, in one transaction with the member write.
-- **`add-lobby-member`** — the host (or an admin) adds a registered player
+- **`add-member`**: the host (or an admin) adds a registered player
   directly, no invite code. Shares `addPlayerToLobby()` in
-  `api/_lib/lobbies.ts` with `join-lobby`, so the player still needs their
+  `api/_lib/lobbies.ts` with `join`, so the player still needs their
   own available credit and no other active lobby, and is charged at once if
   the lobby is `live`.
-- **`set-lobby-pars`** — every par change, by `target`: `'event'` (host or
-  admin), `'player'` (that player, or an admin; `pars: null` drops it) and
-  `'everyone'` (admin only). An optional `club` (`{ id, name }`) records
-  which course the par came from.
-- **`start-lobby`** — one Firestore transaction: reads the lobby, every
+- **`set-course`**: every course change, by `target`: `'event'`, `'player'`
+  (`courseId: null` = back to the event's) and `'everyone'` (admin only).
+- **`/api/courses`** `near` (map courses around a point) and `add` (a new
+  course; unchecked unless an admin adds it; a map course already listed is
+  returned, not added twice).
+- **`start`** — one Firestore transaction: reads the lobby, every
   member, and every member's participant doc; charges (`usedRounds +1`) or
   marks each member; flips the lobby to `live`. Only the host or an admin,
   and only inside the 15-min-before .. 12h-after window.
-- **`finish-lobby`** — one transaction: recomputes every charged member's
+- **`finish`**: one transaction: recomputes every charged member's
   score from raw strokes, ranks them, writes `results/final` and a
   `history` entry per member, flips the lobby to `finished`. Exported as a
   plain function too (`finishLobby()`) so `lobby-maintenance` can call it
   directly. Callable by the host/admin any time, or by **any member** once
   `expiresAt` has passed — this is the client-side fallback for a live event
   nobody wrapped up (see below).
-- **`delete-lobby`** — host (only while `scheduled`) or admin; cleans up
+- **`delete`**: host (only while `scheduled`) or admin; cleans up
   every member's membership-index entry before recursively deleting the
   lobby.
 - **`lobby-notifications`** — sends whatever pushes are due (see
@@ -215,8 +219,9 @@ project moves to a paid plan. Without it, score pushes still work but quiet
 reminders never fire. A run reads about two documents per member per live
 lobby, and one read when nothing is live.
 
-Vercel's free tier allows 12 functions and `/api` now has exactly 12, which is
-why both callers share one endpoint. A 13th fails the deployment.
+Vercel's free tier allows 12 functions; `/api` has 7 (the lobby and course
+actions each share one), which is also why both callers share one endpoint.
+A 13th fails the deployment.
 
 ## Deploying
 
@@ -268,7 +273,7 @@ alone could leave a `live` lobby unfinished (or a `scheduled` one
 un-expired) for up to 24h. Three things cover that gap without needing a
 paid cron:
 
-1. `finish-lobby`'s auth check lets **any member** (not just the host)
+1. `finish`'s auth check lets **any member** (not just the host)
    trigger it once `expiresAt` has passed.
 2. The Lobbies page's detail modal calls that automatically the moment
    anyone opens a `live` lobby past its `expiresAt` — see the

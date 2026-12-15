@@ -1,7 +1,7 @@
-import { verifyCaller } from './_lib/auth.js';
-import { db, isAdminCaller } from './_lib/admin.js';
-import { addPlayerToLobby } from './_lib/lobbies.js';
-import { HttpError, sendError } from './_lib/http.js';
+import { verifyCaller } from '../auth.js';
+import { db, isAdminCaller } from '../admin.js';
+import { addPlayerToLobby } from '../lobbies.js';
+import { HttpError, sendError } from '../http.js';
 
 // The host (or an admin) adds a player to their lobby directly — no invite
 // code needed. The player still needs their own available credit and no

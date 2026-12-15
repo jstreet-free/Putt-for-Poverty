@@ -259,6 +259,31 @@ test('a visitor cannot inflate the visit counter', async () => {
   await assertSucceeds(setDoc(doc(anon, 'dailyAppStats/2026-12-14'), { date: '2026-12-14', totalVisits: 1 }));
 });
 
+const COURSE = { name: 'Test Course', holes: 9, pars: [4, 4, 3, 5, 4, 4, 3, 5, 4], checked: false, source: 'typed', addedBy: PLAYER, addedByName: 'Player', createdAt: '2026-12-15' };
+
+test('anyone can read the Course List', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'courses/c1'), COURSE); });
+  await assertSucceeds(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'courses/c1')));
+});
+
+test('a player cannot add, check or edit a course directly', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'courses/c1'), COURSE); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'courses/c2'), COURSE));
+  await assertFails(updateDoc(doc(asPlayer, 'courses/c1'), { checked: true }));
+  await assertFails(deleteDoc(doc(asPlayer, 'courses/c1')));
+});
+
+test('an admin CAN check and edit a course (control)', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'courses/c1'), COURSE);
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+  });
+  const asAdmin = testEnv.authenticatedContext('boss').firestore();
+  await assertSucceeds(updateDoc(doc(asAdmin, 'courses/c1'), { checked: true, pars: [4, 4, 4, 4, 4, 4, 4, 4, 4] }));
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c1'), { pars: [4, 4] })); // pars must match the holes
+});
+
 test('a signed-in user CAN register their device for push (control)', async () => {
   const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
   await assertSucceeds(setDoc(doc(asPlayer, 'pushTokens/device-token'), {
