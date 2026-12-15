@@ -1,7 +1,7 @@
-import { verifyCaller } from './_lib/auth.js';
-import { db } from './_lib/admin.js';
-import { addPlayerToLobby, assertJoinable } from './_lib/lobbies.js';
-import { HttpError, sendError } from './_lib/http.js';
+import { verifyCaller } from '../auth.js';
+import { db } from '../admin.js';
+import { addPlayerToLobby, assertJoinable } from '../lobbies.js';
+import { HttpError, sendError } from '../http.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {

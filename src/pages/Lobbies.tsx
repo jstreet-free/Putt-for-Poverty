@@ -9,7 +9,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { ClubRef, Lobby, LobbyMember, LobbyResult, Participant } from '../types';
+import { Course, Lobby, LobbyMember, LobbyResult, Participant } from '../types';
 import {
   addLobbyMember, createLobby, deleteLobby, finishLobby, getMemberCount, getMemberPreview,
   getMyActiveLobby, getShareCode, joinLobby, kickMember, leaveLobby,
@@ -17,11 +17,7 @@ import {
 } from '../lib/lobbyService';
 import { LiveLobbyView } from '../components/lobby/LiveLobbyView';
 import { PushPrompt } from '../components/lobby/PushPrompt';
-import { draftFromCourse, HostParPanel, ParEditor } from '../components/lobby/ParEditor';
-import { MyParPanel } from '../components/lobby/MyParPanel';
-import { PlayerParsAdmin } from '../components/lobby/PlayerParsAdmin';
-import { ClubPicker } from '../components/lobby/ClubPicker';
-import { useClubDetection } from '../hooks/useClubDetection';
+import { CoursePicker, HostCoursePanel, MyCoursePanel, PlayerCoursesAdmin, UncheckedBadge } from '../components/lobby/CoursePanels';
 import { StandingsList } from '../components/lobby/StandingsList';
 import { DEFAULT_PAR, formatToPar, getPars } from '../lib/lobbyScoring';
 
@@ -159,7 +155,7 @@ export function Lobbies({ user, participant, isAdmin }: LobbiesProps) {
 
   const selectedLobby = lobbies.find(l => l.id === selectedLobbyId) || null;
 
-  const handleCreateLobby = async (data: { name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; pars: number[]; club: ClubRef | null }) => {
+  const handleCreateLobby = async (data: { name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId: string | null }) => {
     if (!user || !participant) return;
     setCreateError(null);
     try {
@@ -387,17 +383,14 @@ function LobbyCard({ lobby, memberCount, memberPreview, isMine, onOpen }: {
 
 function CreateLobbyModal({ onClose, onSubmit, error }: {
   onClose: () => void;
-  onSubmit: (data: { name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; pars: number[]; club: ClubRef | null }) => Promise<void>;
+  onSubmit: (data: { name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId: string | null }) => Promise<void>;
   error: string | null;
 }) {
   const [name, setName] = useState('');
   const [isClosed, setIsClosed] = useState(false);
   const [holes, setHoles] = useState<9 | 18>(18);
-  const [customPar, setCustomPar] = useState(false);
-  const [pars, setPars] = useState<number[]>(() => Array.from({ length: 18 }, () => DEFAULT_PAR));
-  const [club, setClub] = useState<ClubRef | null>(null);
-  const [clubNote, setClubNote] = useState<string | null>(null);
-  const detection = useClubDetection();
+  const [course, setCourse] = useState<Course | null>(null);
+  const [pickingCourse, setPickingCourse] = useState(false);
   const minDate = new Date(Date.now() + 15 * 60 * 1000);
   const [eventDate, setEventDate] = useState(toDatetimeLocalValue(minDate));
   const [saving, setSaving] = useState(false);
@@ -418,8 +411,7 @@ function CreateLobbyModal({ onClose, onSubmit, error }: {
         isClosed,
         eventDate: parsed,
         holes,
-        pars: pars.slice(0, holes),
-        club: customPar ? club : null,
+        courseId: course?.id ?? null,
       });
     } catch {
       setSaving(false);
@@ -486,47 +478,26 @@ function CreateLobbyModal({ onClose, onSubmit, error }: {
             </div>
           </div>
 
-          <div className="space-y-3">
-            <label className="flex items-center gap-3 bg-slate-50 border-2 border-slate-100 rounded-2xl p-4 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={customPar}
-                onChange={(e) => setCustomPar(e.target.checked)}
-                className="w-5 h-5 accent-emerald-600"
-              />
-              <div>
-                <div className="font-black text-slate-800 text-sm">Set par per hole (optional)</div>
-                <div className="text-xs text-slate-400 font-medium">Leave this off and every hole is par 4. You can change par during the event too, and each player can set their own if they're at a different club.</div>
+          <div className="space-y-2">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">Course (optional)</label>
+            {course && !pickingCourse ? (
+              <div className="flex items-center justify-between gap-2 bg-slate-50 border-2 border-slate-100 rounded-2xl p-3">
+                <span className="flex items-center gap-1.5 min-w-0 text-sm font-black text-slate-800">
+                  <MapPin size={12} className="text-emerald-500 shrink-0" />
+                  <span className="truncate">{course.name}</span>
+                  {!course.checked && <UncheckedBadge />}
+                </span>
+                <button type="button" onClick={() => setPickingCourse(true)} className="text-xs font-black text-slate-500 hover:text-slate-800 shrink-0">Change</button>
               </div>
-            </label>
-            {customPar && (
-              <>
-                {/* Built for 18 and sliced, so switching 9/18 afterwards keeps the course's par. */}
-                <ClubPicker
-                  detection={detection}
-                  holes={holes}
-                  selectedId={club?.id ?? null}
-                  onPick={(course) => {
-                    const picked = draftFromCourse(course, 18, Array.from({ length: 18 }, () => DEFAULT_PAR));
-                    setPars(picked.draft.pars);
-                    setClub(picked.draft.club);
-                    setClubNote(picked.note);
-                  }}
-                />
-                {club && (
-                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-600 px-1">
-                    <span className="flex items-center gap-1.5 min-w-0 truncate"><MapPin size={12} className="text-emerald-500 shrink-0" />{club.name}</span>
-                    <button type="button" onClick={() => { setClub(null); setClubNote(null); }} className="text-slate-400 hover:text-slate-600 shrink-0">Clear</button>
-                  </div>
-                )}
-                {clubNote && <p className="text-xs font-bold text-emerald-700 px-1">{clubNote}</p>}
-                <ParEditor
-                  holes={holes}
-                  value={pars.slice(0, holes)}
-                  onChange={(next) => setPars((prev) => [...next, ...prev.slice(next.length)])}
-                />
-              </>
+            ) : pickingCourse ? (
+              <CoursePicker holes={holes} selectedId={course?.id ?? null} onPick={(c) => { setCourse(c); setPickingCourse(false); }} />
+            ) : (
+              <button type="button" onClick={() => setPickingCourse(true)}
+                className="w-full bg-slate-50 border-2 border-dashed border-slate-200 text-slate-500 p-3.5 rounded-2xl font-black text-xs uppercase hover:border-emerald-300 hover:text-emerald-700">
+                Choose the course
+              </button>
             )}
+            <p className="text-[10px] text-slate-400 font-medium pl-1">Without one, every hole is par 4 until you choose it. Players at a different course choose their own.</p>
           </div>
 
           <label className="flex items-center gap-3 bg-slate-50 border-2 border-slate-100 rounded-2xl p-4 cursor-pointer">
@@ -677,23 +648,6 @@ function AddPlayerPanel({ lobby, members }: { lobby: Lobby; members: LobbyMember
           })}
         </div>
       )}
-    </div>
-  );
-}
-
-function ScheduledParToggle({ lobby }: { lobby: Lobby }) {
-  const [open, setOpen] = useState(false);
-  const pars = getPars(lobby);
-  const total = pars.reduce((a, b) => a + b, 0);
-  return (
-    <div className="space-y-3">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-center gap-2 bg-slate-100 text-slate-600 p-3 rounded-xl font-black text-xs uppercase hover:bg-slate-200 transition-colors"
-      >
-        {open ? 'Hide event par' : `Event par · ${total} · edit`}
-      </button>
-      {open && <HostParPanel lobby={lobby} />}
     </div>
   );
 }
@@ -1095,7 +1049,7 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
         )}
         {lobby.status === 'live' && sharePanel}
         {lobby.status === 'live' && canManage && !isPastExpiry && <AddPlayerPanel lobby={lobby} members={members} />}
-        {lobby.status === 'live' && isAdmin && !isPastExpiry && <PlayerParsAdmin lobby={lobby} members={members} />}
+        {lobby.status === 'live' && isAdmin && !isPastExpiry && <PlayerCoursesAdmin lobby={lobby} members={members} />}
 
         {/* --- Scheduled: the normal management view --- */}
         {lobby.status === 'scheduled' && (
@@ -1227,17 +1181,15 @@ function LobbyDetailModal({ lobby: initialLobby, user, participant, isAdmin, has
               </div>
             )}
 
-            {/* Player: their own par, if they'll be at a different club */}
+            {/* Host: the event's course (until chosen, par 4 on every hole) */}
+            {canManage && !isPastExpiry && <HostCoursePanel lobby={lobby} />}
+
+            {/* Player: their own course, if they'll be somewhere else */}
             {myMember && !isPastExpiry && (
-              <MyParPanel lobby={lobby} member={myMember} autoDetect={false} />
+              <MyCoursePanel lobby={lobby} member={myMember} suggest={false} />
             )}
 
-            {/* Host: event par (optional; defaults to par 4 per hole) */}
-            {canManage && !isPastExpiry && (
-              <ScheduledParToggle lobby={lobby} />
-            )}
-
-            {isAdmin && !isPastExpiry && <PlayerParsAdmin lobby={lobby} members={members} />}
+            {isAdmin && !isPastExpiry && <PlayerCoursesAdmin lobby={lobby} members={members} />}
 
             {/* Host: start the event */}
             {canManage && !isPastExpiry && (

@@ -2,10 +2,12 @@ import { useState, useEffect } from 'react';
 import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, orderBy } from 'firebase/firestore';
 import { setUserRole } from '../lib/adminRoles';
+import { AdminCourses } from '../components/admin/AdminCourses';
 import { Participant, Sponsor } from '../types';
 import {
   Users, Trophy, MapPin, Plus, Trash2, Edit2, ShieldCheck, CreditCard, Layout, ArrowRight,
   Activity, Megaphone, AlertTriangle, LayoutGrid, Calendar, PlayCircle, Loader2,
+  Flag,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
@@ -16,11 +18,12 @@ import { AdminScores } from '../components/admin/AdminScores';
 import { AdminWarnings } from '../components/admin/AdminWarnings';
 import { AdminEventSettings } from '../components/admin/AdminEventSettings';
 
-type AdminTab = 'overview' | 'usage' | 'content' | 'needs' | 'scores' | 'warnings' | 'event';
+type AdminTab = 'overview' | 'usage' | 'content' | 'needs' | 'scores' | 'warnings' | 'event' | 'courses';
 
 const TABS: { id: AdminTab; label: string; icon: any }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'usage', label: 'Daily App Usage', icon: Activity },
+  { id: 'courses', label: 'Courses', icon: Flag },
   { id: 'scores', label: 'Score Moderation', icon: Trophy },
   { id: 'content', label: 'Content & Newsletter', icon: Megaphone },
   { id: 'needs', label: 'Community Needs', icon: Megaphone },
@@ -197,6 +200,7 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
       {activeTab === 'usage' && <AdminAppUsage />}
       {activeTab === 'content' && <AdminContent />}
       {activeTab === 'needs' && <AdminNeeds />}
+      {activeTab === 'courses' && <AdminCourses />}
       {activeTab === 'scores' && <AdminScores />}
       {activeTab === 'warnings' && <AdminWarnings />}
       {activeTab === 'event' && <AdminEventSettings />}

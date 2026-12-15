@@ -165,6 +165,21 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // --- Course List ---
+    // Public: anyone can see the courses and their pars. Players add courses
+    // through POST /api/courses (unchecked until an admin checks them); only
+    // admins edit, check or delete them here.
+    match /courses/{courseId} {
+      allow read: if true;
+      allow create: if false;
+      allow update: if isAdmin() &&
+                    incoming().name is string && incoming().name.size() >= 3 && incoming().name.size() <= 120 &&
+                    incoming().holes in [9, 18] &&
+                    incoming().pars is list && incoming().pars.size() == incoming().holes &&
+                    incoming().checked is bool;
+      allow delete: if isAdmin();
+    }
+
     // --- Push notifications ---
     // One doc per device, keyed by its FCM token, owned by whoever signed in
     // on it last, so a phone that changes hands stops getting the previous

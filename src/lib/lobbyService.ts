@@ -3,8 +3,8 @@ import {
   collection, doc, deleteDoc, getDoc, getDocs, getCountFromServer,
   limit as fbLimit, onSnapshot, query, serverTimestamp, setDoc, Timestamp,
 } from 'firebase/firestore';
-import { ClubRef, Lobby, LobbyLocation, LobbyMember, Scorecard } from '../types';
-import { apiAddLobbyMember, apiCreateLobby, apiDeleteLobby, apiFinishLobby, apiJoinLobby, apiNotifyLobby, apiSetLobbyPars, apiStartLobby } from './lobbyApi';
+import { Lobby, LobbyLocation, LobbyMember, Scorecard } from '../types';
+import { apiAddLobbyMember, apiCreateLobby, apiDeleteLobby, apiFinishLobby, apiJoinLobby, apiNotifyLobby, apiSetCourse, apiStartLobby } from './lobbyApi';
 
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 const ANNOUNCE_DELAY_MS = 4000;
@@ -37,33 +37,31 @@ export function generateShareCode(length = 6): string {
 // before start. ---
 
 export async function createLobby(input: {
-  name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; pars?: number[]; club?: ClubRef | null;
+  name: string; isClosed: boolean; eventDate: Date; holes: 9 | 18; courseId?: string | null;
 }): Promise<{ id: string; shareCode: string | null }> {
   return apiCreateLobby({
     name: input.name,
     isClosed: input.isClosed,
     eventDate: input.eventDate.toISOString(),
     holes: input.holes,
-    pars: input.pars,
-    club: input.club,
+    courseId: input.courseId ?? null,
   });
 }
 
-// The event's par: what every player who hasn't set their own plays to.
-// Passing `club` undefined leaves the stored club alone; null clears it.
-export async function setLobbyPars(lobbyId: string, pars: number[], club?: ClubRef | null): Promise<void> {
-  await apiSetLobbyPars({ lobbyId, target: 'event', pars, club });
+// The event's course (host or admin). null = no course, par 4 on every hole.
+export async function setEventCourse(lobbyId: string, courseId: string | null): Promise<void> {
+  await apiSetCourse({ lobbyId, target: 'event', courseId });
 }
 
-// One player's own par (themself, or any player if the caller is an admin).
-// `pars: null` puts them back on the event's par.
-export async function setPlayerPars(lobbyId: string, userId: string, pars: number[] | null, club?: ClubRef | null): Promise<void> {
-  await apiSetLobbyPars({ lobbyId, target: 'player', userId, pars, club });
+// One player's Player Course (themself, or anyone if the caller is an
+// admin). null puts them back on the event's course.
+export async function setPlayerCourse(lobbyId: string, userId: string, courseId: string | null): Promise<void> {
+  await apiSetCourse({ lobbyId, target: 'player', userId, courseId });
 }
 
-// Admin only: one par for the whole event, replacing every player's own.
-export async function applyParsToEveryone(lobbyId: string, pars: number[], club?: ClubRef | null): Promise<void> {
-  await apiSetLobbyPars({ lobbyId, target: 'everyone', pars, club });
+// Admin only: one course for the whole event, replacing every Player Course.
+export async function setCourseForEveryone(lobbyId: string, courseId: string | null): Promise<void> {
+  await apiSetCourse({ lobbyId, target: 'everyone', courseId });
 }
 
 export async function joinLobby(input: { lobbyId: string; enteredCode?: string }): Promise<{ ok: true; alreadyMember?: boolean; charged?: boolean }> {

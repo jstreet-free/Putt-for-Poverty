@@ -1,8 +1,8 @@
-import { verifyCaller } from './_lib/auth.js';
-import { db, Timestamp } from './_lib/admin.js';
-import { isAdminCaller } from './_lib/admin.js';
-import { HttpError, sendError } from './_lib/http.js';
-import { getPars, getPlayerPars, hasOwnPars, rankScorecards, sumPars, tallyStrokes, Tally } from './_lib/scoring.js';
+import { verifyCaller } from '../auth.js';
+import { db, Timestamp } from '../admin.js';
+import { isAdminCaller } from '../admin.js';
+import { HttpError, sendError } from '../http.js';
+import { getPars, getPlayerPars, hasOwnPars, rankScorecards, sumPars, tallyStrokes, Tally } from '../scoring.js';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -39,7 +39,7 @@ export async function finishLobby(lobbyId: string): Promise<{ standingsCount: nu
         name: member.name,
         ...(member.avatarUrl ? { avatarUrl: member.avatarUrl } : {}),
         ...(ownPar ? { coursePar: sumPars(playerPars) } : {}),
-        ...(ownPar && member.club?.name ? { clubName: member.club.name } : {}),
+        ...(ownPar && (member.course ?? member.club)?.name ? { clubName: (member.course ?? member.club).name } : {}),
         ...tallyStrokes(strokes, playerPars, lobby.holes),
       };
     });

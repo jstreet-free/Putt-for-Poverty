@@ -3,6 +3,8 @@ import { Lobby, LobbyMember, Scorecard } from '../../types';
 import { subscribeToScorecards } from '../../lib/lobbyService';
 import { formatToPar, getPlayerPars, hasOwnPars, rankScorecards, sumPars, tallyStrokes } from '../../lib/lobbyScoring';
 import { MapPin, Trophy } from 'lucide-react';
+import { lobbyCourse, memberCourse, useCourses } from '../../lib/courses';
+import { UncheckedBadge } from './CoursePanels';
 
 // Each player is ranked on their own par (players in one event can be at
 // different clubs), so a score to par compares fairly across courses.
@@ -14,6 +16,16 @@ export function LobbyLeaderboard({ lobby, members, currentUserId }: {
   const lobbyId = lobby.id;
   const holes = lobby.holes;
   const [cards, setCards] = useState<Scorecard[]>([]);
+  const { byId: coursesById } = useCourses();
+  const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
+  // Each player's course, whether it's checked, and whether an admin moved
+  // them onto it after they'd scored: shown so everyone can see it.
+  const courseNote = (userId: string) => {
+    const member = memberById.get(userId);
+    const ref = memberCourse(member) ?? lobbyCourse(lobby);
+    const course = ref ? coursesById.get(ref.id) : undefined;
+    return { unchecked: !!course && !course.checked, changedByAdmin: !!member?.courseChangedByAdmin };
+  };
 
   useEffect(() => {
     const unsub = subscribeToScorecards(lobbyId, setCards, (err) =>
@@ -33,7 +45,7 @@ export function LobbyLeaderboard({ lobby, members, currentUserId }: {
         name: card.name,
         avatarUrl: card.avatarUrl,
         coursePar: ownPar ? sumPars(pars) : undefined,
-        clubName: ownPar ? member?.club?.name : undefined,
+        clubName: ownPar ? memberCourse(member)?.name : undefined,
         ...tallyStrokes(card.strokes || {}, pars, holes),
       };
     });
@@ -89,9 +101,21 @@ export function LobbyLeaderboard({ lobby, members, currentUserId }: {
                 {row.coursePar !== undefined && (
                   <div className="text-[10px] text-emerald-600 font-bold uppercase flex items-center gap-1 truncate">
                     <MapPin size={9} className="shrink-0" />
-                    {row.clubName || 'Own par'} · par {row.coursePar}
+                    {row.clubName || 'Own course'} · par {row.coursePar}
                   </div>
                 )}
+                {(() => {
+                  const note = courseNote(row.userId);
+                  if (!note.unchecked && !note.changedByAdmin) return null;
+                  return (
+                    <div className="flex items-center gap-1 mt-0.5">
+                      {note.unchecked && <UncheckedBadge />}
+                      {note.changedByAdmin && (
+                        <span className="bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase">Course changed by admin</span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
             <div className={`text-lg font-black shrink-0 ${

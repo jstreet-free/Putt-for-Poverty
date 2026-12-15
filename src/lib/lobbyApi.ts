@@ -1,5 +1,4 @@
 import { auth } from './firebase';
-import { ClubRef } from '../types';
 
 // Thin client for the server-side lobby endpoints. Every lobby action that
 // touches credits, membership, or lifecycle status goes through one of these
@@ -23,35 +22,39 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return data as T;
 }
 
-export function apiCreateLobby(input: { name: string; isClosed: boolean; eventDate: string; holes: 9 | 18; pars?: number[]; club?: ClubRef | null }) {
-  return post<{ id: string; shareCode: string | null }>('/api/create-lobby', input);
+// Every lobby action goes to the one /api/lobby function (see api/lobby.ts).
+function lobbyAction<T>(action: string, body: Record<string, unknown>): Promise<T> {
+  return post<T>('/api/lobby', { action, ...body });
 }
 
-// See api/set-lobby-pars.ts for what each target means and who may use it.
-export function apiSetLobbyPars(input: {
+export function apiCreateLobby(input: { name: string; isClosed: boolean; eventDate: string; holes: 9 | 18; courseId?: string | null }) {
+  return lobbyAction<{ id: string; shareCode: string | null }>('create', input);
+}
+
+// See api/_lib/lobbyActions/set-course.ts for what each target means and who may use it.
+export function apiSetCourse(input: {
   lobbyId: string;
   target: 'event' | 'player' | 'everyone';
-  pars: number[] | null;
+  courseId: string | null;
   userId?: string;
-  club?: ClubRef | null;
 }) {
-  return post<{ ok: true }>('/api/set-lobby-pars', input);
+  return lobbyAction<{ ok: true }>('set-course', input);
 }
 
 export function apiJoinLobby(input: { lobbyId: string; code?: string }) {
-  return post<{ ok: true; alreadyMember?: boolean; charged?: boolean }>('/api/join-lobby', input);
+  return lobbyAction<{ ok: true; alreadyMember?: boolean; charged?: boolean }>('join', input);
 }
 
 export function apiAddLobbyMember(input: { lobbyId: string; userId: string }) {
-  return post<{ ok: true; alreadyMember: boolean; charged: boolean }>('/api/add-lobby-member', input);
+  return lobbyAction<{ ok: true; alreadyMember: boolean; charged: boolean }>('add-member', input);
 }
 
 export function apiStartLobby(lobbyId: string) {
-  return post<{ charged: number; skipped: number }>('/api/start-lobby', { lobbyId });
+  return lobbyAction<{ charged: number; skipped: number }>('start', { lobbyId });
 }
 
 export function apiFinishLobby(lobbyId: string) {
-  return post<{ standingsCount: number }>('/api/finish-lobby', { lobbyId });
+  return lobbyAction<{ standingsCount: number }>('finish', { lobbyId });
 }
 
 export function apiNotifyLobby(lobbyId: string) {
@@ -59,5 +62,5 @@ export function apiNotifyLobby(lobbyId: string) {
 }
 
 export function apiDeleteLobby(lobbyId: string) {
-  return post<{ ok: true }>('/api/delete-lobby', { lobbyId });
+  return lobbyAction<{ ok: true }>('delete', { lobbyId });
 }

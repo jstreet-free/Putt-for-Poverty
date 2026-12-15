@@ -11,13 +11,8 @@ import { createServer as createViteServer } from "vite";
 import createCheckoutSessionHandler from './api/create-checkout-session';
 import verifyPaymentHandler from './api/verify-payment';
 import lobbyMaintenanceHandler from './api/lobby-maintenance';
-import createLobbyHandler from './api/create-lobby';
-import joinLobbyHandler from './api/join-lobby';
-import addLobbyMemberHandler from './api/add-lobby-member';
-import startLobbyHandler from './api/start-lobby';
-import finishLobbyHandler from './api/finish-lobby';
-import deleteLobbyHandler from './api/delete-lobby';
-import setLobbyParsHandler from './api/set-lobby-pars';
+import lobbyHandler from './api/lobby';
+import coursesHandler from './api/courses';
 import lobbyNotificationsHandler from './api/lobby-notifications';
 
 async function startServer() {
@@ -35,13 +30,8 @@ async function startServer() {
   app.post("/api/verify-payment", (req, res) => verifyPaymentHandler(req, res));
 
   app.all("/api/lobby-maintenance", (req, res) => lobbyMaintenanceHandler(req, res));
-  app.post("/api/create-lobby", (req, res) => createLobbyHandler(req, res));
-  app.post("/api/join-lobby", (req, res) => joinLobbyHandler(req, res));
-  app.post("/api/add-lobby-member", (req, res) => addLobbyMemberHandler(req, res));
-  app.post("/api/start-lobby", (req, res) => startLobbyHandler(req, res));
-  app.post("/api/finish-lobby", (req, res) => finishLobbyHandler(req, res));
-  app.post("/api/delete-lobby", (req, res) => deleteLobbyHandler(req, res));
-  app.post("/api/set-lobby-pars", (req, res) => setLobbyParsHandler(req, res));
+  app.post("/api/lobby", (req, res) => lobbyHandler(req, res));
+  app.post("/api/courses", (req, res) => coursesHandler(req, res));
   app.all("/api/lobby-notifications", (req, res) => lobbyNotificationsHandler(req, res));
 
   // Vite middleware for development

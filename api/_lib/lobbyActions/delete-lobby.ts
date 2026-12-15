@@ -1,6 +1,6 @@
-import { verifyCaller } from './_lib/auth.js';
-import { db, isAdminCaller } from './_lib/admin.js';
-import { HttpError, sendError } from './_lib/http.js';
+import { verifyCaller } from '../auth.js';
+import { db, isAdminCaller } from '../admin.js';
+import { HttpError, sendError } from '../http.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {

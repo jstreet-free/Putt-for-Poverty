@@ -1,0 +1,486 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Course, CourseRef, Lobby, LobbyMember } from '../../types';
+import { DEFAULT_PAR, sumPars } from '../../lib/lobbyScoring';
+import {
+  addCourse, AT_COURSE_M, distanceM, findMapCoursesNear, formatDistance, getCurrentPosition,
+  lobbyCourse, MapCourse, mapCourseShape, memberCourse, parsForLobby, useCourses,
+} from '../../lib/courses';
+import { setCourseForEveryone, setEventCourse, setPlayerCourse } from '../../lib/lobbyService';
+import { ParEditor } from './ParEditor';
+import {
+  AlertTriangle, CheckCircle, ChevronDown, ChevronUp, Loader2, LocateFixed, MapPin, Plus, Search, ShieldCheck, Users, X,
+} from 'lucide-react';
+
+// Everything a lobby plays comes from the Course List (CONTEXT.md). These
+// are the pieces for choosing and adding courses:
+//   CoursePicker        search / near me / add, returns a Course
+//   HostCoursePanel     the event's course (host, admin)
+//   MyCoursePanel       a player's own Player Course
+//   PlayerCoursesAdmin  any player's course, or one for everyone (admin)
+
+export function UncheckedBadge() {
+  return (
+    <span className="inline-flex items-center gap-0.5 bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wide shrink-0" title="An admin hasn't confirmed this course's par yet">
+      <AlertTriangle size={9} /> Not checked
+    </span>
+  );
+}
+
+function CourseRow({ course, holes, selected, distance, onPick }: {
+  course: Course; holes: 9 | 18; selected: boolean; distance?: number; onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className={`w-full text-left flex items-center justify-between gap-3 p-2.5 rounded-xl border-2 transition-colors ${
+        selected ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-slate-100 hover:border-emerald-200'
+      }`}
+    >
+      <div className="min-w-0">
+        <div className="font-black text-slate-800 text-sm flex items-center gap-1.5 min-w-0">
+          <MapPin size={12} className="text-emerald-500 shrink-0" />
+          <span className="truncate">{course.name}</span>
+          {!course.checked && <UncheckedBadge />}
+        </div>
+        <div className="text-[10px] font-bold text-slate-400 uppercase">
+          {course.holes} holes · par {sumPars(parsForLobby(course, holes))}
+          {course.holes !== holes && (course.holes === 9 ? ' (played twice)' : ' (front nine)')}
+          {distance !== undefined && ` · ${formatDistance(distance)} away`}
+        </div>
+      </div>
+      {selected && <CheckCircle size={16} className="text-emerald-600 shrink-0" />}
+    </button>
+  );
+}
+
+// Choose a course from the Course List, or add one that isn't there.
+export function CoursePicker({ holes, selectedId, onPick }: {
+  holes: 9 | 18;
+  selectedId: string | null;
+  onPick: (course: Course) => void;
+}) {
+  const { courses, loading } = useCourses();
+  const [query, setQuery] = useState('');
+  const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locError, setLocError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const nearMe = async () => {
+    setLocating(true);
+    setLocError(null);
+    try { setHere(await getCurrentPosition()); } catch (err) { setLocError((err as Error).message); } finally { setLocating(false); }
+  };
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const rows = courses
+      .filter((c) => !q || c.name.toLowerCase().includes(q))
+      .map((c) => ({ course: c, distance: here && c.lat !== undefined && c.lng !== undefined ? distanceM(here, { lat: c.lat, lng: c.lng }) : undefined }));
+    if (here) rows.sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
+    return rows.slice(0, 6);
+  }, [courses, query, here]);
+
+  if (adding) {
+    return (
+      <AddCourseForm
+        defaultHoles={holes}
+        onCancel={() => setAdding(false)}
+        onAdded={(course) => { setAdding(false); onPick(course); }}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search courses"
+            className="w-full bg-white border-2 border-slate-100 rounded-xl p-2.5 pl-8 text-sm font-bold text-slate-800 focus:border-emerald-400 outline-none"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={nearMe}
+          disabled={locating}
+          className="shrink-0 flex items-center gap-1.5 bg-white border-2 border-emerald-200 text-emerald-700 px-3 rounded-xl font-black text-[10px] uppercase hover:bg-emerald-50 disabled:opacity-60"
+        >
+          {locating ? <Loader2 size={12} className="animate-spin" /> : <LocateFixed size={12} />}
+          Near me
+        </button>
+      </div>
+      {locError && <p className="text-xs font-bold text-rose-600">{locError}</p>}
+      {loading && <p className="text-xs font-bold text-slate-400">Loading courses...</p>}
+      {!loading && shown.length === 0 && (
+        <p className="text-xs font-bold text-slate-500">{courses.length === 0 ? 'No courses in the list yet.' : 'No course matches that.'}</p>
+      )}
+      <div className="space-y-1.5">
+        {shown.map(({ course, distance }) => (
+          <CourseRow key={course.id} course={course} holes={holes} selected={course.id === selectedId} distance={distance} onPick={() => onPick(course)} />
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => setAdding(true)}
+        className="w-full flex items-center justify-center gap-1.5 text-emerald-700 p-2 rounded-xl font-black text-[10px] uppercase hover:bg-emerald-50"
+      >
+        <Plus size={12} /> Not listed? Add a course
+      </button>
+    </div>
+  );
+}
+
+// Adds a course to the list: found on the map (its par filled in where the
+// map has it) or typed in. From a player it's an Unchecked Course, usable
+// straight away.
+export function AddCourseForm({ defaultHoles, onCancel, onAdded }: {
+  defaultHoles: 9 | 18;
+  onCancel: () => void;
+  onAdded: (course: Course) => void;
+}) {
+  const { byId } = useCourses();
+  const [mapStatus, setMapStatus] = useState<'idle' | 'working' | 'done' | 'error'>('idle');
+  const [mapCourses, setMapCourses] = useState<MapCourse[]>([]);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [holes, setHoles] = useState<9 | 18>(defaultHoles);
+  const [pars, setPars] = useState<number[]>(() => Array.from({ length: 18 }, () => DEFAULT_PAR));
+  const [fromMap, setFromMap] = useState<{ mapId: string; lat?: number; lng?: number; known: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+
+  // The new course arrives through the live Course List listener.
+  useEffect(() => {
+    const course = pendingId ? byId.get(pendingId) : undefined;
+    if (course) {
+      setPendingId(null);
+      onAdded(course);
+    }
+  }, [pendingId, byId, onAdded]);
+
+  const searchMap = async () => {
+    setMapStatus('working');
+    setMapError(null);
+    try {
+      const { lat, lng } = await getCurrentPosition();
+      setMapCourses(await findMapCoursesNear(lat, lng));
+      setMapStatus('done');
+    } catch (err) {
+      setMapError((err as Error).message);
+      setMapStatus('error');
+    }
+  };
+
+  const useMapCourse = (c: MapCourse) => {
+    const shape = mapCourseShape(c.holePars);
+    setName(c.name);
+    setHoles(shape.holes);
+    setPars(Array.from({ length: 18 }, (_, i) => shape.pars[i] ?? DEFAULT_PAR));
+    setFromMap({ mapId: c.id, lat: c.lat, lng: c.lng, known: shape.known });
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      let point = fromMap ? { lat: fromMap.lat, lng: fromMap.lng } : {};
+      if (!fromMap) {
+        // A typed course is placed where the player is, so "Near me" finds it.
+        point = await getCurrentPosition().catch(() => ({}));
+      }
+      const { id } = await addCourse({ name: name.trim(), holes, pars: pars.slice(0, holes), ...point, ...(fromMap ? { mapId: fromMap.mapId } : {}) });
+      setPendingId(id);
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="bg-white border-2 border-emerald-100 rounded-2xl p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="text-xs font-black text-slate-700 uppercase tracking-widest">Add a course</div>
+        <button type="button" onClick={onCancel} className="text-slate-300 hover:text-slate-600"><X size={16} /></button>
+      </div>
+
+      <button
+        type="button"
+        onClick={searchMap}
+        disabled={mapStatus === 'working'}
+        className="w-full flex items-center justify-center gap-2 bg-emerald-50 text-emerald-700 p-2.5 rounded-xl font-black text-[10px] uppercase hover:bg-emerald-100 disabled:opacity-60"
+      >
+        {mapStatus === 'working' ? <Loader2 size={12} className="animate-spin" /> : <LocateFixed size={12} />}
+        {mapStatus === 'working' ? 'Looking on the map...' : 'Find courses around me on the map'}
+      </button>
+      {mapStatus === 'error' && <p className="text-xs font-bold text-rose-600">{mapError} You can type the course in below.</p>}
+      {mapStatus === 'done' && mapCourses.length === 0 && <p className="text-xs font-bold text-slate-500">No golf course on the map near you. Type it in below.</p>}
+      {mapStatus === 'done' && mapCourses.length > 0 && (
+        <div className="space-y-1.5">
+          {mapCourses.map((c) => {
+            const shape = mapCourseShape(c.holePars);
+            const listed = byId.get(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => (listed ? onAdded(listed) : useMapCourse(c))}
+                className={`w-full text-left p-2.5 rounded-xl border-2 ${fromMap?.mapId === c.id ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-slate-100 hover:border-emerald-200'}`}
+              >
+                <div className="font-black text-slate-800 text-sm truncate">{c.name}</div>
+                <div className="text-[10px] font-bold text-slate-400 uppercase">
+                  {c.inside ? "You're here" : `${formatDistance(c.distanceM)} away`} · {listed ? 'already in the list, tap to use it' : `par for ${shape.known} of ${shape.holes} holes on the map`}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="space-y-1">
+        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">Course name</label>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Wentworth — West Course"
+          className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl p-2.5 text-sm font-bold text-slate-800 focus:border-emerald-400 outline-none"
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {([9, 18] as const).map((h) => (
+          <button key={h} type="button" onClick={() => setHoles(h)}
+            className={`p-2 rounded-xl font-black text-xs border-2 ${holes === h ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-50 border-slate-100 text-slate-600'}`}>
+            {h} holes
+          </button>
+        ))}
+      </div>
+      {fromMap && fromMap.known < holes && (
+        <p className="text-xs font-bold text-amber-700">The map has the par for {fromMap.known} of {holes} holes. Set the others from the scorecard before adding.</p>
+      )}
+      <ParEditor holes={holes} value={pars.slice(0, holes)} onChange={(next) => setPars((prev) => [...next, ...prev.slice(next.length)])} />
+      {error && <p className="text-xs font-bold text-rose-600">{error}</p>}
+      <button
+        type="button"
+        onClick={save}
+        disabled={saving || name.trim().length < 3}
+        className="w-full flex items-center justify-center gap-2 bg-slate-900 text-white p-3 rounded-xl font-black text-xs uppercase hover:bg-slate-800 disabled:opacity-40"
+      >
+        {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+        {saving ? 'Adding...' : `Add course (par ${sumPars(pars.slice(0, holes))})`}
+      </button>
+      <p className="text-[10px] text-slate-400 font-medium">You can use it straight away. An admin checks the par afterwards.</p>
+    </div>
+  );
+}
+
+function CourseLabel({ courseRef, pars }: { courseRef: CourseRef | null; pars: number[] }) {
+  const { byId } = useCourses();
+  const course = courseRef ? byId.get(courseRef.id) : undefined;
+  return (
+    <div className="font-black text-slate-800 text-sm flex items-center flex-wrap gap-x-1.5 gap-y-0.5 min-w-0">
+      <MapPin size={12} className="text-emerald-500 shrink-0" />
+      <span className="break-words">{courseRef ? courseRef.name : 'No course yet'}</span>
+      <span className="text-slate-400 shrink-0">· par {sumPars(pars)}</span>
+      {course && !course.checked && <UncheckedBadge />}
+    </div>
+  );
+}
+
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (fn: () => Promise<void>, after?: () => void) => {
+    setBusy(true);
+    setError(null);
+    try { await fn(); after?.(); } catch (err) { setError(err instanceof Error ? err.message : 'Something went wrong.'); } finally { setBusy(false); }
+  };
+  return { busy, error, run };
+}
+
+// The event's course: what everyone without a Player Course plays.
+export function HostCoursePanel({ lobby }: { lobby: Lobby }) {
+  const [open, setOpen] = useState(false);
+  const { busy, error, run } = useAction();
+  const current = lobbyCourse(lobby);
+  const pars = lobby.pars ?? Array.from({ length: lobby.holes }, () => DEFAULT_PAR);
+
+  return (
+    <div className="bg-slate-50 border-2 border-slate-100 rounded-2xl p-4 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Event course</div>
+          <CourseLabel courseRef={current} pars={pars} />
+        </div>
+        <button type="button" onClick={() => setOpen((v) => !v)}
+          className="shrink-0 bg-white border-2 border-slate-100 text-slate-600 px-3 py-1.5 rounded-lg font-black text-[10px] uppercase hover:bg-slate-100">
+          {open ? 'Close' : current ? 'Change' : 'Choose'}
+        </button>
+      </div>
+      {!current && !open && <p className="text-xs font-bold text-amber-700">Every hole is par 4 until you choose the course.</p>}
+      {open && (
+        <CoursePicker holes={lobby.holes} selectedId={current?.id ?? null}
+          onPick={(c) => run(() => setEventCourse(lobby.id, c.id), () => setOpen(false))} />
+      )}
+      {busy && <p className="text-xs font-bold text-slate-400 flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Saving...</p>}
+      {error && <p className="text-xs font-bold text-rose-600">{error}</p>}
+      <p className="text-[10px] text-slate-400 font-medium">Players at a different course choose their own. You can change this until someone playing it enters a score.</p>
+    </div>
+  );
+}
+
+// The player's own course. With `suggest` (a live event) the listed course
+// they're standing at is offered in one tap if it isn't what they're
+// playing. It's never switched for them: their score to par would jump.
+export function MyCoursePanel({ lobby, member, suggest }: { lobby: Lobby; member: LobbyMember; suggest: boolean }) {
+  const { courses } = useCourses();
+  const [open, setOpen] = useState(false);
+  const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const { busy, error, run } = useAction();
+  const own = memberCourse(member);
+  const playing = own ?? lobbyCourse(lobby);
+  const pars = member.pars ?? lobby.pars ?? Array.from({ length: lobby.holes }, () => DEFAULT_PAR);
+
+  useEffect(() => {
+    if (suggest) getCurrentPosition().then(setHere).catch(() => {});
+  }, [suggest]);
+
+  const atCourse = useMemo(() => {
+    if (!here) return null;
+    let best: { course: Course; d: number } | null = null;
+    for (const c of courses) {
+      if (c.lat === undefined || c.lng === undefined) continue;
+      const d = distanceM(here, { lat: c.lat, lng: c.lng });
+      if (d <= AT_COURSE_M && (!best || d < best.d)) best = { course: c, d };
+    }
+    return best?.course ?? null;
+  }, [here, courses]);
+  const suggestion = atCourse && !dismissed && atCourse.id !== playing?.id ? atCourse : null;
+
+  const choose = (courseId: string | null) => run(() => setPlayerCourse(lobby.id, member.id, courseId), () => setOpen(false));
+
+  return (
+    <div className="bg-white border-2 border-slate-100 rounded-2xl p-4 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{own ? 'Your course' : 'Your course (the event\'s)'}</div>
+          <CourseLabel courseRef={playing} pars={pars} />
+          {member.courseChangedByAdmin && <div className="text-[10px] font-bold text-blue-600 uppercase">Changed by an admin</div>}
+        </div>
+        <button type="button" onClick={() => setOpen((v) => !v)}
+          className="shrink-0 bg-slate-100 text-slate-600 px-3 py-1.5 rounded-lg font-black text-[10px] uppercase hover:bg-slate-200">
+          {open ? 'Close' : 'Change'}
+        </button>
+      </div>
+
+      {!open && suggestion && (
+        <div className="bg-emerald-50 border-2 border-emerald-100 rounded-xl p-3 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-bold text-emerald-800">
+              You're at <span className="font-black">{suggestion.name}</span> (par {sumPars(parsForLobby(suggestion, lobby.holes))}), not {playing ? playing.name : 'the event course'}.
+            </p>
+            <button type="button" onClick={() => setDismissed(true)} className="text-emerald-400 hover:text-emerald-700 shrink-0" title="Not now"><X size={14} /></button>
+          </div>
+          <button type="button" onClick={() => choose(suggestion.id)} disabled={busy}
+            className="w-full bg-emerald-600 text-white p-2 rounded-lg font-black text-[10px] uppercase hover:bg-emerald-700 disabled:opacity-50">
+            Play {suggestion.name}
+          </button>
+        </div>
+      )}
+
+      {open && (
+        <div className="space-y-2">
+          <CoursePicker holes={lobby.holes} selectedId={playing?.id ?? null} onPick={(c) => choose(c.id)} />
+          {own && (
+            <button type="button" onClick={() => choose(null)} disabled={busy}
+              className="w-full bg-slate-100 text-slate-600 p-2.5 rounded-xl font-black text-[10px] uppercase hover:bg-slate-200 disabled:opacity-50">
+              Play the event's course instead
+            </button>
+          )}
+          <p className="text-[10px] text-slate-400 font-medium">Only changes your card. You can change it until you enter your first score; after that, ask an admin.</p>
+        </div>
+      )}
+      {busy && <p className="text-xs font-bold text-slate-400 flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Saving...</p>}
+      {error && <p className="text-xs font-bold text-rose-600">{error}</p>}
+    </div>
+  );
+}
+
+// Admin only: every player's course, any time, and one course for everyone.
+export function PlayerCoursesAdmin({ lobby, members }: { lobby: Lobby; members: LobbyMember[] }) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+  const ownCount = members.filter((m) => memberCourse(m)).length;
+  const eventCourse = lobbyCourse(lobby);
+
+  return (
+    <div className="bg-blue-50 border-2 border-blue-100 rounded-2xl p-4 space-y-3">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="w-full flex items-center justify-between gap-2 text-blue-700">
+        <span className="flex items-center gap-2 font-black text-xs uppercase tracking-widest"><ShieldCheck size={14} /> Players' courses (admin)</span>
+        <span className="flex items-center gap-2 text-[10px] font-black uppercase">
+          {ownCount > 0 ? `${ownCount} on their own course` : 'All on the event course'}
+          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </span>
+      </button>
+
+      {open && (
+        <div className="space-y-2">
+          <div className="bg-white border-2 border-blue-100 rounded-xl p-3 space-y-2">
+            <button type="button" onClick={() => setEditing(editing === '*' ? null : '*')}
+              className="w-full flex items-center justify-between text-xs font-black text-slate-700 uppercase tracking-widest">
+              <span className="flex items-center gap-2"><Users size={13} /> Everyone on one course</span>
+              {editing === '*' ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+            {editing === '*' && (
+              <CoursePicker holes={lobby.holes} selectedId={eventCourse?.id ?? null}
+                onPick={(c) => {
+                  if (!confirm(`Put all ${members.length} players on ${c.name}?${ownCount ? ` ${ownCount} on their own course will be moved.` : ''}`)) return;
+                  run(() => setCourseForEveryone(lobby.id, c.id), () => setEditing(null));
+                }} />
+            )}
+          </div>
+          {members.map((m) => {
+            const own = memberCourse(m);
+            return (
+              <div key={m.id} className="bg-white border-2 border-slate-100 rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-black text-slate-800 text-sm truncate">{m.name}</div>
+                    <div className="text-[10px] font-bold text-slate-400 uppercase truncate">
+                      {own ? own.name : `Event course${eventCourse ? ` · ${eventCourse.name}` : ''}`}
+                      {m.courseChangedByAdmin && ' · changed by admin'}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => setEditing(editing === m.id ? null : m.id)}
+                    className="shrink-0 bg-slate-100 text-slate-600 px-3 py-1.5 rounded-lg font-black text-[10px] uppercase hover:bg-slate-200">
+                    {editing === m.id ? 'Close' : 'Change'}
+                  </button>
+                </div>
+                {editing === m.id && (
+                  <div className="space-y-2">
+                    <CoursePicker holes={lobby.holes} selectedId={(own ?? eventCourse)?.id ?? null}
+                      onPick={(c) => run(() => setPlayerCourse(lobby.id, m.id, c.id), () => setEditing(null))} />
+                    {own && (
+                      <button type="button" onClick={() => run(() => setPlayerCourse(lobby.id, m.id, null), () => setEditing(null))}
+                        className="w-full bg-slate-100 text-slate-600 p-2 rounded-xl font-black text-[10px] uppercase hover:bg-slate-200">
+                        Back to the event course
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {busy && <p className="text-xs font-bold text-slate-400 flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Saving...</p>}
+          {error && <p className="text-xs font-bold text-rose-600">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}

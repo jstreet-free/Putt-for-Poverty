@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildParTable, parseCourses } from '../src/lib/clubLocator';
+import { parseCourses } from '../api/_lib/courseMap';
+import { parsForLobby as serverParsForLobby } from '../api/_lib/courses';
+import { mapCourseShape, parsForLobby } from '../src/lib/courseMath';
 
 // Shaped like a real Overpass response to buildQuery(): the courses the point
 // is inside (ids only), a "split" marker, then each course followed by the
@@ -54,16 +56,29 @@ test('when two holes claim one number, the one nearer the course wins', () => {
   assert.deepEqual(parseCourses(elements, 56.35, -2.81)[0].holePars, { 3: 3 });
 });
 
-test('buildParTable fills from the map and says how many holes it covered', () => {
-  const fallback = Array(18).fill(4);
-  const full = buildParTable({ 1: 5, 2: 3 }, 9, fallback.slice(0, 9));
-  assert.deepEqual(full.pars, [5, 3, 4, 4, 4, 4, 4, 4, 4]);
-  assert.equal(full.fromMap, 2);
+test('a map course numbered 1-9 is a 9-hole course, even with a stray back-nine hole', () => {
+  const shape = mapCourseShape({ 1: 4, 2: 3, 3: 5, 4: 4, 5: 4, 6: 3, 7: 4, 8: 5, 9: 4, 12: 3 });
+  assert.equal(shape.holes, 9);
+  assert.equal(shape.known, 9);
+  assert.deepEqual(shape.pars, [4, 3, 5, 4, 4, 3, 4, 5, 4]);
 });
 
-test('a 9-hole course played as 18 goes round twice, ignoring a stray back-nine hole', () => {
-  const nine = { 1: 3, 2: 4, 3: 5, 4: 3, 5: 4, 6: 5, 7: 3, 8: 4, 9: 5, 10: 4 };
-  const { pars, fromMap } = buildParTable(nine, 18, Array(18).fill(4));
-  assert.equal(fromMap, 18);
-  assert.deepEqual(pars.slice(9), pars.slice(0, 9));
+test('a partly mapped 18-hole course says which holes are missing', () => {
+  const shape = mapCourseShape({ 1: 4, 2: 5, 10: 4, 18: 5 });
+  assert.equal(shape.holes, 18);
+  assert.equal(shape.known, 4);
+  assert.equal(shape.pars[2], null);
+  assert.equal(shape.pars[17], 5);
+});
+
+test("a course's par for a lobby: 9 played twice for 18, front nine of 18 for 9", () => {
+  const nine = { holes: 9 as const, pars: [4, 4, 3, 5, 4, 4, 3, 5, 4] };
+  const eighteen = { holes: 18 as const, pars: [...nine.pars, 5, 4, 4, 3, 4, 4, 5, 3, 4] };
+  assert.deepEqual(parsForLobby(nine, 18), [...nine.pars, ...nine.pars]);
+  assert.deepEqual(parsForLobby(eighteen, 9), nine.pars);
+  assert.deepEqual(parsForLobby(eighteen, 18), eighteen.pars);
+  // The server's copy must agree, or the live leaderboard and final result differ.
+  for (const [c, h] of [[nine, 9], [nine, 18], [eighteen, 9], [eighteen, 18]] as const) {
+    assert.deepEqual(serverParsForLobby(c, h), parsForLobby(c, h));
+  }
 });
