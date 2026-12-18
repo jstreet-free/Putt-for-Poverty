@@ -11,6 +11,7 @@ import { motion } from 'motion/react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { PlaceAutocomplete } from '../components/PlaceAutocomplete';
 import { getMyLobbies } from '../lib/lobbyService';
+import { LOBBIES_ENABLED } from '../lib/features';
 import { HistoryEntry, Lobby, ScoreEntry } from '../types';
 import { formatToPar } from '../lib/lobbyScoring';
 
@@ -110,7 +111,9 @@ export function Register({ user, participant }: { user: any, participant: any })
       setMyHistory(snap.docs.map(d => ({ ...d.data() } as HistoryEntry)));
     }, (err) => handleFirestoreError(err, OperationType.LIST, 'history'));
 
-    getMyLobbies(user.uid)
+    if (!LOBBIES_ENABLED) {
+      setActivityLoading(false);
+    } else getMyLobbies(user.uid)
       .then((lobbies) => {
         // Once a lobby is finished/expired it moves to the Match History
         // section below instead — this list is only ever the one lobby (if
@@ -662,7 +665,11 @@ export function Register({ user, participant }: { user: any, participant: any })
             </div>
 
             <div className="space-y-4 relative z-10">
-              {participant?.paidRounds > participant?.usedRounds ? (
+              {!LOBBIES_ENABLED ? (
+                <div className="bg-emerald-700/30 p-4 rounded-xl text-center border border-emerald-400/20">
+                  <p className="text-xs font-bold text-emerald-100">You'll submit your rounds here during the event week.</p>
+                </div>
+              ) : participant?.paidRounds > participant?.usedRounds ? (
                 <button 
                   onClick={() => navigate('/lobbies')}
                   className="w-full bg-white text-emerald-900 p-4 rounded-xl font-black text-sm flex items-center justify-center gap-2 hover:bg-emerald-50 transition-colors"
@@ -695,15 +702,15 @@ export function Register({ user, participant }: { user: any, participant: any })
             <ul className="space-y-3 text-sm font-medium text-slate-500">
               <li className="flex items-center gap-2">
                 <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
-                Live World Scoreboard
+                Play any day of the event week
               </li>
               <li className="flex items-center gap-2">
                 <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
-                Participant Map Pin
+                Every round checked by the organisers
               </li>
               <li className="flex items-center gap-2 text-emerald-600 font-bold">
                 <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
-                Eligible for Prizes
+                Every round goes to charity
               </li>
             </ul>
           </div>
@@ -751,6 +758,7 @@ function MyActivity({ lobbies, scores, history, loading, lobbiesError }: {
         <h2 className="text-2xl font-black text-slate-800 tracking-tight">MY ACTIVITY</h2>
       </div>
 
+      {LOBBIES_ENABLED && (<>
       <div className="space-y-4">
         <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
           <Users size={14} />
@@ -829,7 +837,9 @@ function MyActivity({ lobbies, scores, history, loading, lobbiesError }: {
         )}
       </div>
 
-      <div className="space-y-4 pt-6 border-t border-slate-100">
+      </>)}
+
+      <div className={LOBBIES_ENABLED ? "space-y-4 pt-6 border-t border-slate-100" : "space-y-4"}>
         <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
           <Flag size={14} />
           Score Submissions

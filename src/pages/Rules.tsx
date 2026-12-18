@@ -51,7 +51,7 @@ export function Rules() {
               ))}
             </div>
             <p className="bg-slate-50 p-6 rounded-2xl border-l-4 border-emerald-500 italic text-slate-500">
-              "By registering and paying the £20 fee, I solemnly swear to uphold the rules of golf and the integrity of this charity event. I recognize that a trophy won by deceit is no trophy at all."
+              "By registering and paying the £20 fee, I solemnly swear to uphold the rules of golf and the integrity of this charity event. I recognize that a score won by deceit is no score at all."
             </p>
           </div>
         </div>
@@ -85,45 +85,16 @@ export function Rules() {
         </div>
       </section>
 
-      {/* Prize / Charity Tie-in */}
+      {/* Charity Tie-in */}
       <div className="bg-orange-500 rounded-3xl p-12 text-white relative overflow-hidden text-center md:text-left">
         <div className="absolute top-0 right-0 w-64 h-64 bg-white/20 rounded-full blur-3xl -mr-32 -mt-32" />
-        <div className="relative z-10 flex flex-col md:flex-row items-center gap-12">
-          <div className="space-y-4 flex-1">
-             <h3 className="text-4xl font-black">Winning for Nechells</h3>
-             <p className="text-xl font-medium text-orange-50 italic opacity-90">
-               Remember: even if you hit a double bogey, you're still hitting a hole-in-one for the children of Nechells. Every point is a promise to a child.
-             </p>
-          </div>
-          <div className="flex flex-col items-center gap-2">
-            <div className="bg-white text-orange-600 w-24 h-24 rounded-full flex items-center justify-center shadow-xl">
-              <Trophy size={48} />
-            </div>
-            <div className="text-sm font-black uppercase tracking-widest">The Charity Trophy</div>
-          </div>
+        <div className="relative z-10 space-y-4">
+          <h3 className="text-4xl font-black">Playing for Nechells</h3>
+          <p className="text-xl font-medium text-orange-50 italic opacity-90">
+            Remember: even if you hit a double bogey, you're still hitting a hole-in-one for the children of Nechells. Every round is a promise to a child.
+          </p>
         </div>
       </div>
     </div>
   );
 }
-
-const Trophy = ({ size, className }: any) => (
-  <svg 
-    width={size} 
-    height={size} 
-    viewBox="0 0 24 24" 
-    fill="none" 
-    stroke="currentColor" 
-    strokeWidth="2" 
-    strokeLinecap="round" 
-    strokeLinejoin="round" 
-    className={className}
-  >
-    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
-    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
-    <path d="M4 22h16" />
-    <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
-    <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
-    <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
-  </svg>
-);

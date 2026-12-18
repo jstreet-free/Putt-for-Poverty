@@ -19,6 +19,7 @@ import { AdminUsers } from './pages/AdminUsers';
 
 import { useRealtimeLocation } from './hooks/useRealtimeLocation';
 import { logVisit } from './lib/analyticsService';
+import { LOBBIES_ENABLED } from './lib/features';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -27,7 +28,9 @@ export default function App() {
   const [participant, setParticipant] = useState<DocumentData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useRealtimeLocation(user);
+  // Shares a player's position with their live lobby; nothing to share while
+  // lobbies are switched off, so it never asks for location.
+  useRealtimeLocation(LOBBIES_ENABLED ? user : null);
 
   // Log a single visit per session/role for the admin analytics dashboard.
   // Waits for the `users` doc listener to actually resolve (not just the
@@ -102,15 +105,25 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home participant={participant} />} />
             <Route path="/leaderboard" element={<Leaderboard user={user} />} />
-            <Route path="/map" element={<MapPage user={user} />} />
-            <Route
-              path="/lobbies"
-              element={<Lobbies user={user} participant={participant} isAdmin={!!user && (userDoc?.role === 'admin')} />}
-            />
-            <Route
-              path="/my-rounds"
-              element={user ? <MyRounds user={user} /> : <Navigate to="/login" state={{ from: '/my-rounds' }} />}
-            />
+            {LOBBIES_ENABLED ? (
+              <>
+                <Route path="/map" element={<MapPage user={user} />} />
+                <Route
+                  path="/lobbies"
+                  element={<Lobbies user={user} participant={participant} isAdmin={!!user && (userDoc?.role === 'admin')} />}
+                />
+                <Route
+                  path="/my-rounds"
+                  element={user ? <MyRounds user={user} /> : <Navigate to="/login" state={{ from: '/my-rounds' }} />}
+                />
+              </>
+            ) : (
+              <>
+                <Route path="/map" element={<Navigate to="/" replace />} />
+                <Route path="/lobbies" element={<Navigate to="/" replace />} />
+                <Route path="/my-rounds" element={<Navigate to="/" replace />} />
+              </>
+            )}
             <Route path="/rules" element={<Rules />} />
             <Route 
               path="/register" 
@@ -119,7 +132,7 @@ export default function App() {
             <Route path="/admin/users" element={(user && (userDoc?.role === 'admin')) ? <AdminUsers /> : <Navigate to="/" />} />
             <Route path="/admin" element={(user && (userDoc?.role === 'admin')) ? <Admin user={user} participant={participant} /> : <Navigate to="/" />} />
             <Route path="/login" element={<Login user={user} />} />
-            <Route path="/upload" element={<Navigate to="/lobbies" />} />
+            <Route path="/upload" element={<Navigate to={LOBBIES_ENABLED ? '/lobbies' : '/'} replace />} />
           </Routes>
         </AnimatePresence>
       </main>

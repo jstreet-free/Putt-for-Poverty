@@ -1,8 +1,5 @@
 {
   "rewrites": [
     { "source": "/((?!api/).*)", "destination": "/index.html" }
-  ],
-  "crons": [
-    { "path": "/api/lobby-maintenance", "schedule": "0 3 * * *" }
   ]
 }

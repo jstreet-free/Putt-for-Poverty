@@ -1,6 +1,7 @@
 import { verifyCaller } from './_lib/auth.js';
 import { db, isAdminCaller, Timestamp } from './_lib/admin.js';
 import { finishLobby } from './_lib/lobbyActions/finish-lobby.js';
+import { lobbiesEnabled } from './_lib/features.js';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -18,6 +19,9 @@ async function isAuthorized(req: any): Promise<boolean> {
 }
 
 export default async function handler(req: any, res: any) {
+  // Lobbies are switched off for the Event Week (src/lib/features.ts).
+  if (!lobbiesEnabled()) return res.status(404).json({ error: 'Not found' });
+
   if (req.method !== 'POST' && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }

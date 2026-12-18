@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { collection, query, orderBy, onSnapshot, limit } from 'firebase/firestore';
-import { Trophy, Medal, User, Flag, ArrowUp, Info } from 'lucide-react';
+import { Trophy, User, Flag, ArrowUp } from 'lucide-react';
 import { motion } from 'motion/react';
-import { cn } from '../lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { Participant } from '../types';
 import type { User as FirebaseUser } from 'firebase/auth';
@@ -35,14 +34,9 @@ export function Leaderboard({ user }: { user: FirebaseUser | null }) {
     return () => unsubscribe();
   }, []);
 
-  const getRankIcon = (index: number) => {
-    switch(index) {
-      case 0: return <Trophy className="text-amber-500" size={24} />;
-      case 1: return <Medal className="text-slate-400" size={24} />;
-      case 2: return <Medal className="text-amber-700" size={24} />;
-      default: return <span className="text-slate-400 font-bold">{index + 1}</span>;
-    }
-  };
+  const getRankIcon = (index: number) => (
+    <span className="text-slate-400 font-bold">{index + 1}</span>
+  );
 
   const handleGetReadyToPlay = () => {
     if (user) {
@@ -59,7 +53,7 @@ export function Leaderboard({ user }: { user: FirebaseUser | null }) {
            Live Tournament Standings
         </div>
         <h1 className="text-5xl md:text-6xl font-black tracking-tight text-slate-900">LEADER<span className="text-emerald-600">BOARD</span></h1>
-        <p className="text-slate-500 font-medium text-lg">Scoring window: September 2nd 00:01 - September 3rd 23:59</p>
+        <p className="text-slate-500 font-medium text-lg">Scoring window: the event week</p>
       </div>
 
       <div className="bg-white rounded-[2rem] border-2 border-slate-100 shadow-xl overflow-hidden">
@@ -81,10 +75,7 @@ export function Leaderboard({ user }: { user: FirebaseUser | null }) {
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: index * 0.05 }}
-              className={cn(
-                "p-6 flex items-center justify-between group hover:bg-slate-50 transition-colors",
-                index < 3 ? "bg-emerald-50/30" : ""
-              )}
+              className="p-6 flex items-center justify-between group hover:bg-slate-50 transition-colors"
             >
               <div className="flex items-center gap-8 md:gap-12 pl-4">
                 <div className="w-8 flex justify-center">
@@ -125,7 +116,7 @@ export function Leaderboard({ user }: { user: FirebaseUser | null }) {
               </div>
               <div className="space-y-1">
                 <p className="text-xl font-black text-slate-800">No scores yet!</p>
-                <p className="text-slate-500 font-medium">The scoreboard will spring to life on September 2nd.</p>
+                <p className="text-slate-500 font-medium">Scores appear here once the event week begins.</p>
               </div>
               <button
                 onClick={handleGetReadyToPlay}
@@ -139,19 +130,6 @@ export function Leaderboard({ user }: { user: FirebaseUser | null }) {
       </div>
 
 
-      <div className="bg-emerald-900 rounded-3xl p-8 text-white flex flex-col md:flex-row items-center gap-8 overflow-hidden relative">
-        <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-600/50 rounded-full blur-3xl -mr-16 -mt-16" />
-        <div className="bg-emerald-800 p-4 rounded-2xl">
-          <Info size={32} />
-        </div>
-        <div className="flex-1 space-y-1 text-center md:text-left">
-          <h3 className="text-xl font-black">Top 3 Prize Announcement</h3>
-          <p className="text-emerald-200 font-medium">The official trophy ceremony will take place via live stream on June 23rd. Final scores are subject to handicap verification.</p>
-        </div>
-        <div className="hidden lg:block">
-           <Trophy size={64} className="opacity-20 rotate-12" />
-        </div>
-      </div>
     </div>
   );
 }

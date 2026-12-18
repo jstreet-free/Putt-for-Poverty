@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
+import { LOBBIES_ENABLED } from '../lib/features';
 import { useNavigate } from 'react-router-dom';
 
 export function Navbar({ user, userDoc, participant }: { user: any, userDoc: any, participant: any }) {
@@ -31,11 +32,11 @@ export function Navbar({ user, userDoc, participant }: { user: any, userDoc: any
 };
 
   const navItems = [
-    { name: 'Lobbies', path: '/lobbies', icon: Users },
+    ...(LOBBIES_ENABLED ? [{ name: 'Lobbies', path: '/lobbies', icon: Users }] : []),
     { name: 'Leaderboard', path: '/leaderboard', icon: Trophy },
-    { name: 'Player Map', path: '/map', icon: Map },
+    ...(LOBBIES_ENABLED ? [{ name: 'Player Map', path: '/map', icon: Map }] : []),
     { name: 'The Rules', path: '/rules', icon: ScrollText },
-    ...(user ? [{ name: 'My Rounds', path: '/my-rounds', icon: History }] : []),
+    ...(LOBBIES_ENABLED && user ? [{ name: 'My Rounds', path: '/my-rounds', icon: History }] : []),
   ];
 
   const isAdmin = userDoc?.role === 'admin';

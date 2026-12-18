@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { Calendar, Heart, Award, ShieldCheck, Globe, Trophy, ArrowRight, Layout } from 'lucide-react';
+import { Calendar, Heart, ShieldCheck, Trophy, ArrowRight, Layout } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
@@ -67,7 +67,7 @@ export function Home({ participant }: { participant: any }) {
               <span className="text-emerald-400 italic">POVERTY</span>
             </h1>
             <p className="text-xl md:text-2xl text-emerald-100 max-w-2xl font-medium leading-relaxed">
-              Join golfers worldwide for a 2-day tournament supporting <span className="text-white font-bold underline decoration-emerald-400">free@last</span> children's charity.
+              Play a round at your own club during one charity week, supporting <span className="text-white font-bold underline decoration-emerald-400">free@last</span> children's charity.
             </p>
           </motion.div>
           
@@ -93,7 +93,7 @@ export function Home({ participant }: { participant: any }) {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           {[
             { icon: Trophy, title: 'Scoring System', desc: 'Internationally recognized scoring based on your handicap and course difficulty.' },
-            { icon: Award, title: 'Top 3 Prizes', desc: 'Exclusive trophies and prizes for our top performers across the 48-hour window.' },
+            { icon: Calendar, title: 'One Week, Your Club', desc: 'Play whenever suits you during the event week, at your own club. Every round is a donation.' },
             { icon: ShieldCheck, title: 'Honesty Policy', desc: 'Open to registered club members with an official handicap. Integrity is our driver.' }
           ].map((item, i) => (
             <motion.div 
