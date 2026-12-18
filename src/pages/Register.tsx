@@ -655,7 +655,7 @@ export function Register({ user, participant }: { user: any, participant: any })
                 disabled={isPaying || isVerifying || !profileComplete}
                 className="w-full bg-orange-500 text-white p-5 rounded-xl font-black text-lg hover:bg-orange-400 transition-all shadow-xl disabled:opacity-50"
               >
-                {isPaying ? 'PROCESSING...' : (participant?.paidRounds > 0 ? 'BUY ANOTHER ROUND' : 'PAY £20 FEE')}
+                {isPaying ? 'PROCESSING...' : (participant?.paidRounds > 0 ? 'BUY ANOTHER ROUND' : 'BUY A ROUND · £20')}
               </button>
 
               <p className="text-[10px] text-emerald-200 font-bold text-center uppercase tracking-widest leading-tight">

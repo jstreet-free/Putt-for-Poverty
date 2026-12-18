@@ -159,6 +159,19 @@ Built as a new "Event" admin area. It replaces the old "Score Moderation" tab, [
 - Home page: the Event Week, how to take part, and that the charity is the point.
 - README, and mark `docs/LOBBIES.md` as switched off.
 
+**Built.**
+
+- [Rules.tsx](../src/pages/Rules.tsx) is rewritten, section by section: the Event Week, before you play, playing and submitting, net Stableford scoring, how rounds are checked, and who sees what.
+  - The dates, the Grace Period, the 95% allowance and the tee names are read from the settings and the code, so the page can't drift.
+  - It names the kinds of Round Flag but not their thresholds.
+- Home page:
+  - copy for the week ("any course", £20 a round, checked by hand);
+  - a four-step "How to take part" section linking to the rules.
+- Other wording:
+  - the Footer, Community Needs and the Register pay button no longer talk about a tournament or an entry fee.
+- [README.md](../README.md) replaces the AI Studio template. It covers what the app is, the stack, running it, tests, deploying, and an admin run-sheet for the week.
+- `docs/LOBBIES.md` was already marked as switched off in Phase 0.
+
 ---
 
 ## Decisions made while planning
