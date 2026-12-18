@@ -1,0 +1,148 @@
+# Build plan: the July 2027 Event Week
+
+The site moves from lobbies to one **Event Week**, expected at the start of July 2027. Players submit their rounds with proof, admins check them, and nobody but admins sees points until the results are published. No prizes. Terms are as defined in [CONTEXT.md](../CONTEXT.md).
+
+Each phase can ship on its own. Phases 0 and 1 can go live now, so people the charity already knows can sign up and be verified before the event is promoted.
+
+---
+
+## Phase 0: Switch off lobbies and remove prizes
+
+Can ship immediately.
+
+- **Feature flag.** Add `src/lib/features.ts` with `LOBBIES_ENABLED = false`.
+- **Routes.** `/lobbies`, `/map` and the lobby history on `/my-rounds` are only registered when the flag is on. Otherwise they redirect to `/`. The `/upload` redirect points to `/` instead.
+- **Nav.** In [Navbar.tsx](../src/components/Navbar.tsx), remove "Lobbies" and "Player Map".
+- **API.** [api/lobby.ts](../api/lobby.ts), [api/lobby-notifications.ts](../api/lobby-notifications.ts) and [api/lobby-maintenance.ts](../api/lobby-maintenance.ts) return 404 unless `process.env.LOBBIES_ENABLED === 'true'`. Remove the cron from [vercel.json](../vercel.json).
+- **Prizes.** Remove "Top 3 Prizes" ([Home.tsx:96](../src/pages/Home.tsx#L96)), "Top 3 Prize Announcement" ([Leaderboard.tsx:148](../src/pages/Leaderboard.tsx#L148)), "Eligible for Prizes" ([Register.tsx:706](../src/pages/Register.tsx#L706)), the prize section in [Rules.tsx:88](../src/pages/Rules.tsx#L88), and the trophy and medal rank icons.
+- **Copy.** Replace "48-hour window", and any lobby call to action on the Home page, with event-week wording.
+
+## Phase 1: Complete Profile and verification
+
+Can ship before the event.
+
+- **Profile fields** on `users/{uid}`, with the matching `AppUser` type:
+  - `golfClub` is kept as the Home Club.
+  - New: `clubPostcode`, `clubLat`, `clubLng`, `gender` (`'male' | 'female'`), `cdhNumber`.
+  - The existing `membershipProof*` fields are kept as the Handicap Proof, so no file migration is needed.
+  - New: `verification: { status: 'pending' | 'verified' | 'rejected', reason?, reviewedBy?, reviewedAt? }`.
+- **Geocoding the postcode.** Use postcodes.io for UK postcodes (free, no key) and fall back to Nominatim, which is already used, for postcodes outside the UK.
+- **Register page.** Remove the home-location block. Add the club postcode, gender, CDH number and the Handicap Proof upload, with an instruction to screenshot My England Golf showing name, club and handicap index. Show a Complete Profile checklist, the verification status and any rejection reason.
+- **Completeness check.** A pure function `isCompleteProfile(user)`, shared by client and server. Changing the CDH number, the Handicap Proof or the name sets verification back to `pending`.
+- **Payment.** Buy Credits is enabled only with a Complete Profile. [create-checkout-session.ts](../api/create-checkout-session.ts) checks this as well.
+- **Rules.** The owner can't write `verification`. Only admins can.
+- **Admin.** A verification queue in Admin Users: open the proof, look the player up on England Golf, then **Verify** or **Reject with reason**.
+- **Migration script** in `scripts/`, with a dry-run flag. It deletes `location` from `users` and `participants`, and deletes `participants.score`.
+
+## Phase 2: Course data for Stableford
+
+Net Stableford needs a **Stroke Index** for each hole and a **Slope** and **Course Rating** for each Tee. Women's pars can also differ from men's. Today a Course has pars only.
+
+- **`CourseDoc` additions:**
+  - `postcode`
+  - `tees.men = { colour: 'yellow', pars, strokeIndex, slope, courseRating }`
+  - `tees.women = { colour: 'red', pars, strokeIndex, slope, courseRating }`
+
+  The existing `pars` becomes the men's pars.
+- **What "checked" means.** A course counts as checked only when both Tees are complete. `strokeIndex` must be 1–18 with each number used once, `slope` must be between 55 and 155, and `courseRating` must be plausible for the par.
+- **Admin course editor.** [AdminCourses.tsx](../src/components/admin/AdminCourses.tsx) gets inputs for both Tees.
+- **Courses a player adds.** The player gives the club name, postcode and course name, which creates an Unchecked Course. The admin fills in the rest from the club's scorecard or website.
+- Update the Firestore rules for `courses` to match.
+- **Before July:** admins pre-load the courses they expect players to use.
+
+## Phase 3: Scoring and flag library
+
+Pure code, written test-first.
+
+- `src/lib/eventScoring.ts`, mirrored in `api/_lib/eventScoring.ts`, following the existing mirror pattern. Both copies must change together:
+  - `courseHandicap(index, tee)`: index × slope ÷ 113 + (course rating − par), rounded.
+  - `playingHandicap(courseHandicap)`: **95%** allowance, rounded. This is the World Handicap System figure for individual Stableford.
+  - `strokesReceived(playingHandicap, strokeIndex)`: handles handicaps over 18 (two strokes on some holes) and plus handicaps.
+  - `stablefordPoints(strokes, pars, strokesReceived)`, per hole and in total.
+  - Countback on net points over the last 9, 6 and 3 holes and the last hole, reusing the existing logic.
+  - `bestRound(rounds)` and `ranking(players)`.
+- **Points are calculated when needed, never stored.** They're worked out from the round and its Course whenever someone looks at them. When an admin checks an Unchecked Course later, points appear with no extra work. The Published Results are the only stored snapshot.
+- **Round Flags.** `roundFlags(round, context)` is a pure function with 7 checks. The thresholds are named constants:
+  1. Course more than 50 miles from the Home Club.
+  2. Two rounds too far apart for the time between them, or two rounds on the same day.
+  3. Check-in missing, or more than 1 mile from the course.
+  4. More than 42 Stableford Points.
+  5. No England Golf screenshot.
+  6. Round played on an Unchecked Course.
+  7. The Marker is a Player, and their rounds don't match by course and date. Matched on CDH Number if given, otherwise on normalised name.
+
+  They're named Round Flags, not warnings, because the existing `warnings` collection holds admins' notes about people.
+- **Tests:** `test/eventScoring.test.ts` and `test/roundFlags.test.ts`.
+
+## Phase 4: Rounds and Check-ins
+
+- **Firestore `rounds/{roundId}`.** Fields:
+  - `userId`, `courseId`, `tee`, `datePlayed`
+  - `strokes[18]`
+  - `cardPhotoUrl`, `markerName`, `markerCdh?`, `igolfScreenshotUrl?`, `checkInId?`
+  - `handicapIndex` (snapshot), `handicapOverride?`
+  - `status` (`'submitted' | 'approved' | 'rejected'`), `rejection?: { reason, creditReturned }`
+  - `submittedAt`
+
+  The owner and admins can read a round. No client writes.
+- **Firestore `checkIns/{id}`.** `userId`, `lat`, `lng`, `accuracy`, `at`. The owner creates it with `at == request.time`. The owner and admins can read it.
+- **Storage.** `round-cards/{uid}/…` and `round-igolf/{uid}/…`, using the same rules as Handicap Proof: the owner writes, and admins open files through the saved download URL.
+- **`api/rounds.ts`.** One new function, making 8 of the 12 that Vercel's free plan allows.
+  - `submit`: checks the Complete Profile, that the date played is inside the Event Week, that it's before the end plus the Grace Period, that the course exists, the 18 strokes, the Card Photo and the Marker. Then, in one transaction, it takes a credit (`usedRounds < paidRounds`) and creates the round with the handicap snapshot.
+  - `review` (admin): approve, or reject with `{ reason, returnCredit }`, optionally setting `handicapOverride`. If the credit is returned, `usedRounds` goes down by one.
+  - `publish` / `unpublish` (admin): works out the Ranking on the server (Verified players with an Approved Round), writes `results/eventWeek`, and sets `settings.resultsPublishedAt`.
+- **Player page `/my-rounds`** (repurposed):
+  - An "I'm teeing off" Check-in button.
+  - A Submit Round form: course picker or add-a-course; Tee taken from gender; date; 18 hole inputs; Card Photo; Marker; optional England Golf screenshot; a choice of the day's Check-ins.
+  - The player's own rounds, with status, points (once the course is checked), rejection reasons and credits left.
+
+## Phase 5: Players List and hidden standings
+
+- `/leaderboard` becomes `/players`, and the old URL redirects.
+  - **Before publishing:** players with a Complete Profile, in alphabetical order, showing avatar, name and Home Club. No points and no order by score.
+  - **After publishing:** the Published Results from `results/eventWeek`: rank, name, Home Club and Best Round points.
+- **Points are hidden in the database, not only on the page.** The `participants` docs no longer hold a score. Points exist only in `rounds`, which players can't list, and in `results`, which exists only after publishing.
+- **Firestore rules tests** in [test/firestore-rules.test.mjs](../test/firestore-rules.test.mjs):
+  - a player can't read another player's round or check-in;
+  - a player can't write `verification` or `rounds`;
+  - `participants` has no `score`.
+
+## Phase 6: Admin event tools
+
+Built as a new "Event" admin area. It replaces the old "Score Moderation" tab, [AdminScores.tsx](../src/components/admin/AdminScores.tsx), which edited `participant.score`.
+
+- **Ranking.** Worked out on the admin's device from all rounds, courses and users. Shows a Verified badge, Round Flag counts and the Best Round.
+- **Approval queue.** Flagged rounds first. Shows the Card Photo next to the holes, and the flags with their reasons. Approve, or Reject with a reason and a return-credit choice (default: return it).
+- **Player panel,** opened by clicking an avatar:
+  - name, email, Home Club, postcode and a map pin;
+  - gender, handicap index, CDH Number, proof and Verify/Reject;
+  - credits paid and used;
+  - every round with its photo, holes, points, handicap used and flags;
+  - admin notes, stored in `adminNotes/{uid}`, admin-only.
+- **Club map.** The Leaflet map moves out of the public `/map` into the admin area and plots Home Clubs with their players.
+- **Event settings.** Start and end dates become required for the event, and the 48-hour Grace Period is shown. A **Publish results** button, with an unpublish option.
+
+## Phase 7: Wording and docs
+
+- Rewrite [Rules.tsx](../src/pages/Rules.tsx): net Stableford at 95%, Tees, Best Round, Marker and Card Photo, verification ("your round only counts once you're verified"), rejection and credits.
+- Home page: the Event Week, how to take part, and that the charity is the point.
+- README, and mark `docs/LOBBIES.md` as switched off.
+
+---
+
+## Decisions made while planning
+
+Raise these if any are wrong.
+
+1. **95% allowance** for the Playing Handicap. This is the standard World Handicap System figure for individual Stableford.
+2. Courses need a **Stroke Index and women's pars**. Without them, net Stableford can't be scored. Admins have to enter these for each course before July.
+3. **Points are never stored.** See Phase 3.
+4. Automatic checks are called **Round Flags**, so they aren't confused with the existing admin Warnings.
+5. **Verification resets** when the CDH number, the proof or the name changes.
+6. **The client's note says June, but this plan aims at early July.** The dates are admin settings either way.
+7. Old lobby data in Firestore is left as it is.
+
+## Open questions for the client
+
+- Which courses do they expect players to use? These need loading into the Course List before July.
+- Is the price per credit staying the same?
