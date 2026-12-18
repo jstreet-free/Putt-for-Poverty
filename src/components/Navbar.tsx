@@ -33,7 +33,7 @@ export function Navbar({ user, userDoc, participant }: { user: any, userDoc: any
 
   const navItems = [
     ...(LOBBIES_ENABLED ? [{ name: 'Lobbies', path: '/lobbies', icon: Users }] : []),
-    { name: 'Leaderboard', path: '/leaderboard', icon: Trophy },
+    { name: 'Players', path: '/players', icon: Trophy },
     ...(LOBBIES_ENABLED ? [{ name: 'Player Map', path: '/map', icon: Map }] : []),
     { name: 'The Rules', path: '/rules', icon: ScrollText },
     ...(user ? [{ name: 'My Rounds', path: '/my-rounds', icon: History }] : []),

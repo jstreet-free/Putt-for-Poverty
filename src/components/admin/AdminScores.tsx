@@ -48,14 +48,8 @@ export function AdminScores() {
         points: editPoints,
         moderatedAt: new Date().toISOString(),
       });
-      // Keep the participant's leaderboard score in sync with the corrected value
-      const participant = findParticipant(editingScore.participantId);
-      if (participant) {
-        await updateDoc(doc(db, 'participants', participant.id), {
-          score: editPoints,
-          updatedAt: new Date().toISOString(),
-        });
-      }
+      // Participants no longer carry a score (points stay private until the
+      // results are published), so only the old score record is corrected.
       setEditingScore(null);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `scores/${editingScore.id}`);

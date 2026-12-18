@@ -113,6 +113,11 @@ Pure code, written test-first.
   - **Before publishing:** players with a Complete Profile, in alphabetical order, showing avatar, name and Home Club. No points and no order by score.
   - **After publishing:** the Published Results from `results/eventWeek`: rank, name, Home Club and Best Round points.
 - **Points are hidden in the database, not only on the page.** A migration deletes `participants.score`, so the `participants` docs no longer hold a score. Points exist only in `rounds`, which players can't list, and in `results`, which exists only after publishing.
+- **Built.**
+  - `/leaderboard` redirects to the new [Players.tsx](../src/pages/Players.tsx). It shows the Published Results from `publishedResults/eventWeek` once that record exists; Phase 6 writes it.
+  - The old `scores/` records, from the removed Score Input, were publicly readable. They're now admin-only, and the profile page no longer lists them.
+  - The rules stop anyone, admins included, from adding or changing a `score` on a participant record.
+  - [scripts/remove-participant-scores.ts](../scripts/remove-participant-scores.ts) deletes the existing scores. It does a dry run unless given `--apply`.
 - **Firestore rules tests** in [test/firestore-rules.test.mjs](../test/firestore-rules.test.mjs):
   - a player can't read another player's round or check-in;
   - a player can't write `verification` or `rounds`;

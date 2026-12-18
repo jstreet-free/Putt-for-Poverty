@@ -13,13 +13,7 @@ export interface Participant {
   handicap: number;
   paidRounds: number;
   usedRounds: number;
-  score?: number;
   avatarUrl?: string;
-  location?: {
-    lat: number;
-    lng: number;
-    label: string;
-  };
   updatedAt: string;
 }
 
@@ -320,6 +314,24 @@ export interface CheckIn {
   accuracy?: number;
   at: string;                      // ISO, from the server's clock
   roundId?: string;                // set once a round uses it
+}
+
+// The Published Results (CONTEXT.md): the final Ranking of Verified players
+// with an Approved Round, written once by the server when an admin
+// publishes. The only place anyone but admins sees points.
+export interface PublishedResultRow {
+  position: number;
+  countback: boolean;      // the place was decided on countback
+  userId: string;
+  name: string;
+  golfClub: string;
+  avatarUrl?: string;
+  points: number;          // Best Round, Stableford
+}
+
+export interface PublishedResults {
+  publishedAt: string;
+  rows: PublishedResultRow[];
 }
 
 export interface EventSettings {

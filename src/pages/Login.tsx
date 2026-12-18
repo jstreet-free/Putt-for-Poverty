@@ -157,8 +157,8 @@ export function Login({ user }: { user: any }) {
             </h1>
             <p className="text-lg text-slate-500 font-medium leading-relaxed">
               {mode === 'login'
-                ? 'Sign in to manage your profile, submit scores, and track your place on the leaderboard.'
-                : 'Create an account to register your profile, submit scores, and appear on the world leaderboard.'}
+                ? 'Sign in to manage your profile and submit your rounds for the Event Week.'
+                : 'Create an account to register for the Event Week and play for charity.'}
             </p>
           </div>
 

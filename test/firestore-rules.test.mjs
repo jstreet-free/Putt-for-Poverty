@@ -564,3 +564,41 @@ test('nobody else can read a player\'s check-ins', async () => {
   await seed(async (db) => { await setDoc(doc(db, 'checkIns/k3'), { userId: PLAYER, lat: 1, lng: 1, at: Timestamp.now() }); });
   await assertFails(getDoc(doc(testEnv.authenticatedContext(OUTSIDER).firestore(), 'checkIns/k3')));
 });
+
+// --- Hidden points (Event Week) ---
+
+test('anyone can read the Published Results, nobody can write them from a browser', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'publishedResults/eventWeek'), { publishedAt: '2027-07-14', rows: [] });
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+  });
+  await assertSucceeds(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'publishedResults/eventWeek')));
+  await assertFails(setDoc(doc(testEnv.authenticatedContext('boss').firestore(), 'publishedResults/eventWeek'), { rows: [] }));
+});
+
+test('old score records are no longer public', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'scores/s1'), { participantId: PLAYER, points: 40 }); });
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'scores/s1')));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext(PLAYER).firestore(), 'scores/s1')));
+});
+
+test('not even an admin can put a score on a participant record', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+    await setDoc(doc(db, 'participants/' + PLAYER), { userId: PLAYER, name: 'Player', golfClub: 'Club', handicap: 18, paidRounds: 1, usedRounds: 0 });
+  });
+  const asAdmin = testEnv.authenticatedContext('boss').firestore();
+  await assertFails(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { score: 42 }));
+  await assertFails(setDoc(doc(asAdmin, 'participants/new'), { userId: 'new', name: 'N', golfClub: 'C', handicap: 1, score: 3 }));
+  await assertSucceeds(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { paidRounds: 2 }));
+});
+
+test('an admin CAN still edit an old record that has a score, but not the score', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+    await setDoc(doc(db, 'participants/' + PLAYER), { userId: PLAYER, name: 'Player', golfClub: 'Club', handicap: 18, paidRounds: 1, usedRounds: 0, score: 30 });
+  });
+  const asAdmin = testEnv.authenticatedContext('boss').firestore();
+  await assertSucceeds(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { paidRounds: 2 }));
+  await assertFails(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { score: 44 }));
+});

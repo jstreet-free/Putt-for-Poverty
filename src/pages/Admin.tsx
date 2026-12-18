@@ -125,7 +125,7 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <h1 className="text-5xl font-black text-slate-900 tracking-tight">ADMIN <span className="text-blue-600">HUB</span></h1>
-          <p className="text-slate-500 font-medium">Monitoring the global Putt for Poverty leaderboard & participants.</p>
+          <p className="text-slate-500 font-medium">Running the Event Week: players, rounds and courses.</p>
         </div>
         <div className="flex flex-wrap gap-4">
           <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-3">

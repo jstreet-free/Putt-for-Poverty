@@ -7,7 +7,7 @@ import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { Home } from './pages/Home';
 import { Register } from './pages/Register';
-import { Leaderboard } from './pages/Leaderboard';
+import { Players } from './pages/Players';
 import { Lobbies } from './pages/Lobbies';
 import { MyRounds } from './pages/MyRounds';
 import { EventRounds } from './pages/EventRounds';
@@ -105,7 +105,8 @@ export default function App() {
         <AnimatePresence mode="wait">
           <Routes>
             <Route path="/" element={<Home participant={participant} />} />
-            <Route path="/leaderboard" element={<Leaderboard user={user} />} />
+            <Route path="/players" element={<Players user={user} />} />
+            <Route path="/leaderboard" element={<Navigate to="/players" replace />} />
             {LOBBIES_ENABLED ? (
               <>
                 <Route path="/map" element={<MapPage user={user} />} />

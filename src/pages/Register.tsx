@@ -11,7 +11,7 @@ import { motion } from 'motion/react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { getMyLobbies } from '../lib/lobbyService';
 import { LOBBIES_ENABLED } from '../lib/features';
-import { HistoryEntry, Lobby, ScoreEntry } from '../types';
+import { HistoryEntry, Lobby } from '../types';
 import { formatToPar } from '../lib/lobbyScoring';
 import {
   Gender, VERIFIED_FIELDS, isCompleteProfile, missingProfileFields, normalisePostcode, verificationStatus,
@@ -34,7 +34,6 @@ export function Register({ user, participant }: { user: any, participant: any })
   const [avatarStatus, setAvatarStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
   const [myLobbies, setMyLobbies] = useState<Lobby[]>([]);
-  const [myScores, setMyScores] = useState<ScoreEntry[]>([]);
   const [myHistory, setMyHistory] = useState<HistoryEntry[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [lobbiesError, setLobbiesError] = useState<string | null>(null);
@@ -123,16 +122,6 @@ export function Register({ user, participant }: { user: any, participant: any })
     if (!user) return;
     setActivityLoading(true);
 
-    const scoresQuery = query(
-      collection(db, 'scores'),
-      where('participantId', '==', user.uid),
-      orderBy('submittedAt', 'desc'),
-      limit(20)
-    );
-    const unsubScores = onSnapshot(scoresQuery, (snap) => {
-      setMyScores(snap.docs.map(d => ({ id: d.id, ...d.data() } as ScoreEntry)));
-    }, (err) => handleFirestoreError(err, OperationType.LIST, 'scores'));
-
     const historyQuery = query(
       collection(db, 'users', user.uid, 'history'),
       orderBy('finishedAt', 'desc'),
@@ -159,7 +148,6 @@ export function Register({ user, participant }: { user: any, participant: any })
       .finally(() => setActivityLoading(false));
 
     return () => {
-      unsubScores();
       unsubHistory();
     };
   }, [user]);
@@ -696,10 +684,10 @@ export function Register({ user, participant }: { user: any, participant: any })
         </div>
       </div>
 
-      {user && (
+      {/* Lobby activity only; Event Week rounds live on My Rounds. */}
+      {user && LOBBIES_ENABLED && (
         <MyActivity
           lobbies={myLobbies}
-          scores={myScores}
           history={myHistory}
           loading={activityLoading}
           lobbiesError={lobbiesError}
@@ -780,15 +768,8 @@ function formatLobbyDate(value: any): string {
   return d.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function formatScoreDate(value: any): string {
-  const d = value?.toDate ? value.toDate() : value ? new Date(value) : null;
-  if (!d || isNaN(d.getTime())) return 'Unknown date';
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-function MyActivity({ lobbies, scores, history, loading, lobbiesError }: {
+function MyActivity({ lobbies, history, loading, lobbiesError }: {
   lobbies: Lobby[];
-  scores: ScoreEntry[];
   history: HistoryEntry[];
   loading: boolean;
   lobbiesError: string | null;
@@ -802,7 +783,6 @@ function MyActivity({ lobbies, scores, history, loading, lobbiesError }: {
         <h2 className="text-2xl font-black text-slate-800 tracking-tight">MY ACTIVITY</h2>
       </div>
 
-      {LOBBIES_ENABLED && (<>
       <div className="space-y-4">
         <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
           <Users size={14} />
@@ -881,29 +861,6 @@ function MyActivity({ lobbies, scores, history, loading, lobbiesError }: {
         )}
       </div>
 
-      </>)}
-
-      <div className={LOBBIES_ENABLED ? "space-y-4 pt-6 border-t border-slate-100" : "space-y-4"}>
-        <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-          <Flag size={14} />
-          Score Submissions
-        </h3>
-        {scores.length === 0 ? (
-          <p className="text-sm text-slate-400 font-medium">No rounds submitted yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {scores.map((s) => (
-              <div key={s.id} className="flex items-center justify-between gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                <div className="min-w-0">
-                  <div className="font-bold text-slate-800 text-sm truncate">{s.golfClub}</div>
-                  <div className="text-xs text-slate-400 font-medium">{formatScoreDate(s.submittedAt)}</div>
-                </div>
-                <span className="text-xl font-black text-emerald-600 shrink-0">{s.points} pts</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

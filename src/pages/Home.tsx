@@ -81,8 +81,8 @@ export function Home({ participant }: { participant: any }) {
               {participant ? 'VIEW PROFILE' : 'JOIN THE EVENT £20'}
               <ArrowRight size={20} />
             </Link>
-            <Link to="/leaderboard" className="bg-emerald-950/40 backdrop-blur-md border border-emerald-400/30 text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-emerald-800/40 transition-all">
-              LEADERBOARD
+            <Link to="/players" className="bg-emerald-950/40 backdrop-blur-md border border-emerald-400/30 text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-emerald-800/40 transition-all">
+              PLAYERS
             </Link>
           </motion.div>
         </div>

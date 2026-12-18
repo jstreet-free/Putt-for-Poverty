@@ -107,10 +107,14 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if true;
 
-      // Participant records are publicly listed (leaderboard, lobby rosters),
-      // so they hold public fields only. Email, home location and membership
+      // Participant records are publicly listed (Players List, lobby
+      // rosters), so they hold public fields only. Email, club postcode and
       // proof live on users/{uid}, which only the owner and admins can read.
-      allow create: if isAdmin() ||
+      // Points never go on one, not even from an admin: they stay private
+      // until the results are published. (An old record may still carry a
+      // score until scripts/remove-participant-scores.ts runs; it can be
+      // left alone or removed, never added or changed.)
+      allow create: if (!('score' in incoming()) && isAdmin()) ||
                      (isOwner(userId) &&
                      isValidId(userId) &&
                      isValidParticipant(incoming()) &&
@@ -120,7 +124,9 @@ service cloud.firestore {
                      incoming().get('usedRounds', 0) == 0 &&
                      incoming().get('role', 'user') == 'user');
 
-      allow update: if isAdmin() || (isOwner(userId) &&
+      allow update: if (isAdmin() &&
+                       (!('score' in incoming()) || !incoming().diff(existing()).affectedKeys().hasAny(['score']))) ||
+                    (isOwner(userId) &&
                      isValidParticipant(incoming()) &&
                      incoming().diff(existing()).affectedKeys().hasOnly([
                        'updatedAt', 'name', 'golfClub', 'course', 'handicap', 'avatarUrl'
@@ -141,11 +147,17 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Old score records from before the Event Week. Points stay private,
+    // so only admins can read them (the catch-all rule above).
     match /scores/{scoreId} {
-      allow read: if true;
-      // Scores are entered and moderated by admins only (Admin > Score
-      // Moderation). Players score through lobbies, which the server checks.
       allow write: if isAdmin();
+    }
+
+    // The Published Results: written by the server when an admin publishes
+    // (Phase 6), readable by everyone. Until then the doc doesn't exist.
+    match /publishedResults/{eventId} {
+      allow read: if true;
+      allow write: if false;
     }
 
     // --- Analytics (Daily App Usage tab) ---
