@@ -75,6 +75,8 @@ Pure code, written test-first.
 
   They're named Round Flags, not warnings, because the existing `warnings` collection holds admins' notes about people.
 - **Tests:** `test/eventScoring.test.ts` and `test/roundFlags.test.ts`.
+- **Built.** Scoring is `api/_lib/eventScoring.ts`, mirrored in `src/lib/eventScoring.ts`. `scoreRound()` returns null unless the course is Event-Ready and the card has 18 holes. A hole entered as empty (picked up) scores 0 points. Countback works on points alone, because Stableford already includes the handicap.
+- **Round Flags.** `src/lib/roundFlags.ts`, client only, because admins work them out on their own screens. Flags 2, 3 and 7 split into more specific codes: `same-day` and `impossible-travel` (more than 600 miles per day between two rounds); `no-check-in`, `check-in-far` and `check-in-wrong-day`; `marker-mismatch` and `self-marked`. A course with no map point skips the distance checks, and flag 6 already covers it.
 
 ## Phase 4: Rounds and Check-ins
 

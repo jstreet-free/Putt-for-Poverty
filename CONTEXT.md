@@ -123,7 +123,7 @@ The strokes a player gets on one course from one Tee: handicap index × Slope ÷
 _Avoid_: handicap (when the course has been applied)
 
 **Playing Handicap**:
-The strokes a player actually receives in a round: their Course Handicap with the format's allowance applied. In a team lobby the allowance is the team format's; an admin can override the handicap index for one round or one event.
+The strokes a player actually receives in a round: their Course Handicap with the format's allowance applied, 95% in the Event Week. An admin can override the handicap index for one round.
 _Avoid_: handicap (when the allowance has been applied)
 
 **Stroke Index**:
@@ -138,7 +138,7 @@ _Avoid_: slope rating (on its own is fine), difficulty
 The score a scratch golfer is expected to make from a Tee, as published by the club.
 
 **Countback**:
-How a tie is broken: the better score over the last 9 holes, then the last 6, the last 3, and the last hole. For net results, the matching share of the Playing Handicap is taken off each stretch.
+How a tie is broken: the better score over the last 9 holes, then the last 6, the last 3, and the last hole. Stableford Points already include the handicap; for net strokes, the matching share of the Playing Handicap is taken off each stretch.
 _Avoid_: tie-break, playoff
 
 **Net Score**:
