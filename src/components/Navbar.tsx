@@ -36,7 +36,7 @@ export function Navbar({ user, userDoc, participant }: { user: any, userDoc: any
     { name: 'Leaderboard', path: '/leaderboard', icon: Trophy },
     ...(LOBBIES_ENABLED ? [{ name: 'Player Map', path: '/map', icon: Map }] : []),
     { name: 'The Rules', path: '/rules', icon: ScrollText },
-    ...(LOBBIES_ENABLED && user ? [{ name: 'My Rounds', path: '/my-rounds', icon: History }] : []),
+    ...(user ? [{ name: 'My Rounds', path: '/my-rounds', icon: History }] : []),
   ];
 
   const isAdmin = userDoc?.role === 'admin';

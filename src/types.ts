@@ -1,6 +1,6 @@
 import type { LobbyFormat, TeamStandingRow } from './lib/teamScoring';
 import type { Gender, Verification } from './lib/profile';
-import type { CourseTees } from './lib/tees';
+import type { CourseTees, TeeKey } from './lib/tees';
 
 export interface Participant {
   id: string;
@@ -283,6 +283,43 @@ export interface LobbyLocation {
   lat: number;
   lng: number;
   updatedAt: any;
+}
+
+// An Event Week Round (CONTEXT.md), as /api/rounds writes it. Points are
+// never stored: lib/eventScoring.ts works them out from this and the course.
+export type RoundStatus = 'submitted' | 'approved' | 'rejected';
+
+export interface Round {
+  id: string;
+  userId: string;
+  playerName: string;
+  courseId: string;
+  courseName: string;
+  tee: TeeKey;
+  datePlayed: string;              // YYYY-MM-DD
+  strokes: (number | null)[];      // 18 holes; null = picked up
+  cardPhotoUrl: string;
+  markerName: string;
+  markerCdh?: string;
+  igolfScreenshotUrl?: string;
+  checkIn?: { id: string; lat: number; lng: number; at: string };
+  handicapIndex: number;           // snapshot when submitted
+  handicapOverride?: number;       // an admin's figure for this round
+  status: RoundStatus;
+  rejection?: { reason: string; creditReturned: boolean };
+  submittedAt: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+export interface CheckIn {
+  id: string;
+  userId: string;
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  at: string;                      // ISO, from the server's clock
+  roundId?: string;                // set once a round uses it
 }
 
 export interface EventSettings {

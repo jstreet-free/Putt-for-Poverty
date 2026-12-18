@@ -509,3 +509,58 @@ test('only men\'s and women\'s tees, with no extra fields', async () => {
   await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { white: MEN_TEE } }));
   await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { men: { ...MEN_TEE, note: 'x' } } }));
 });
+
+// --- Rounds and Check-ins (Event Week) ---
+
+const ROUND = { userId: PLAYER, courseId: 'c1', datePlayed: '2027-07-06', strokes: Array(18).fill(5), status: 'submitted' };
+
+test('a player can read their own round', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'rounds/r1'), ROUND); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(getDoc(doc(asPlayer, 'rounds/r1')));
+});
+
+test('a player cannot read anyone else\'s round', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'rounds/r1'), ROUND); });
+  const asOutsider = testEnv.authenticatedContext(OUTSIDER).firestore();
+  await assertFails(getDoc(doc(asOutsider, 'rounds/r1')));
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'rounds/r1')));
+});
+
+test('a player cannot write a round, even their own', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'rounds/r1'), ROUND); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'rounds/r2'), ROUND));
+  await assertFails(updateDoc(doc(asPlayer, 'rounds/r1'), { status: 'approved' }));
+});
+
+test('an admin CAN read any round (control)', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'rounds/r1'), ROUND);
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+  });
+  await assertSucceeds(getDoc(doc(testEnv.authenticatedContext('boss').firestore(), 'rounds/r1')));
+});
+
+test('a player CAN check in with the server\'s time (control)', async () => {
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(setDoc(doc(asPlayer, 'checkIns/k1'), { userId: PLAYER, lat: 52.56, lng: -1.73, accuracy: 12, at: serverTimestamp() }));
+});
+
+test('a check-in cannot be backdated or made for someone else', async () => {
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'checkIns/k1'), { userId: PLAYER, lat: 52.56, lng: -1.73, at: Timestamp.fromMillis(Date.now() - 86400000) }));
+  await assertFails(setDoc(doc(asPlayer, 'checkIns/k2'), { userId: OUTSIDER, lat: 52.56, lng: -1.73, at: serverTimestamp() }));
+});
+
+test('a check-in cannot be pre-linked to a round or edited later', async () => {
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'checkIns/k1'), { userId: PLAYER, lat: 52.56, lng: -1.73, at: serverTimestamp(), roundId: 'r1' }));
+  await seed(async (db) => { await setDoc(doc(db, 'checkIns/k3'), { userId: PLAYER, lat: 1, lng: 1, at: Timestamp.now() }); });
+  await assertFails(updateDoc(doc(asPlayer, 'checkIns/k3'), { lat: 52.56 }));
+});
+
+test('nobody else can read a player\'s check-ins', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'checkIns/k3'), { userId: PLAYER, lat: 1, lng: 1, at: Timestamp.now() }); });
+  await assertFails(getDoc(doc(testEnv.authenticatedContext(OUTSIDER).firestore(), 'checkIns/k3')));
+});

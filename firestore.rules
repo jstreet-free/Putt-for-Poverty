@@ -218,6 +218,30 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // --- Event Week rounds ---
+    // Written only by /api/rounds (credits are taken in the same
+    // transaction). A player reads their own; nobody else but admins, so no
+    // one sees anyone else's card or points.
+    match /rounds/{roundId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // A player's "I'm teeing off" Check-in: where their phone was, stamped
+    // with the server's clock. /api/rounds links one to a round (roundId);
+    // after that it can't change.
+    match /checkIns/{checkInId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                    incoming().keys().hasOnly(['userId', 'lat', 'lng', 'accuracy', 'at']) &&
+                    incoming().userId == request.auth.uid &&
+                    incoming().lat is number && incoming().lat >= -90 && incoming().lat <= 90 &&
+                    incoming().lng is number && incoming().lng >= -180 && incoming().lng <= 180 &&
+                    (!('accuracy' in incoming()) || incoming().accuracy is number) &&
+                    incoming().at == request.time;
+      allow update, delete: if false;
+    }
+
     // --- Push notifications ---
     // One doc per device, keyed by its FCM token, owned by whoever signed in
     // on it last, so a phone that changes hands stops getting the previous

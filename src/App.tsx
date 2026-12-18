@@ -10,6 +10,7 @@ import { Register } from './pages/Register';
 import { Leaderboard } from './pages/Leaderboard';
 import { Lobbies } from './pages/Lobbies';
 import { MyRounds } from './pages/MyRounds';
+import { EventRounds } from './pages/EventRounds';
 import { MapPage } from './pages/MapPage';
 import { Rules } from './pages/Rules';
 import { Admin } from './pages/Admin';
@@ -121,7 +122,12 @@ export default function App() {
               <>
                 <Route path="/map" element={<Navigate to="/" replace />} />
                 <Route path="/lobbies" element={<Navigate to="/" replace />} />
-                <Route path="/my-rounds" element={<Navigate to="/" replace />} />
+                <Route
+                  path="/my-rounds"
+                  element={user
+                    ? <EventRounds user={user} userDoc={userDoc} participant={participant} />
+                    : <Navigate to="/login" state={{ from: '/my-rounds' }} />}
+                />
               </>
             )}
             <Route path="/rules" element={<Rules />} />

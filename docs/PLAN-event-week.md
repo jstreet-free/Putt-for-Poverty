@@ -95,6 +95,13 @@ Pure code, written test-first.
   - `submit`: checks the Complete Profile, that the date played is inside the Event Week, that it's before the end plus the Grace Period, that the course exists, the 18 strokes, the Card Photo and the Marker. Then, in one transaction, it takes a credit (`usedRounds < paidRounds`) and creates the round with the handicap snapshot.
   - `review` (admin): approve, or reject with `{ reason, returnCredit }`, optionally setting `handicapOverride`. If the credit is returned, `usedRounds` goes down by one.
   - `publish` / `unpublish` (admin): works out the Ranking on the server (Verified players with an Approved Round), writes `results/eventWeek`, and sets `settings.resultsPublishedAt`.
+- **Built.**
+  - `submit` and `review` are in [api/rounds.ts](../api/rounds.ts). `publish` moves to Phase 6, alongside its button.
+  - A rejection is final, because its credit may already have gone back to the player. Approved rounds can still be rejected later.
+  - A Check-in can be used by one round only (`roundId` is set on it), and the round keeps a copy of where and when it was made.
+  - Submissions are 18 holes only. The tee comes from the player's gender.
+  - Shared submission rules (event window, Grace Period, card, marker) are in `api/_lib/roundRules.ts`, mirrored in `src/lib/roundRules.ts`.
+  - `npm run test:emulator` runs the rules tests and `test/rounds.emulator.ts`, which tests the credit and check-in transactions against the Firestore emulator.
 - **Player page `/my-rounds`** (repurposed):
   - An "I'm teeing off" Check-in button.
   - A Submit Round form: course picker or add-a-course; Tee taken from gender; date; 18 hole inputs; Card Photo; Marker; optional England Golf screenshot; a choice of the day's Check-ins.

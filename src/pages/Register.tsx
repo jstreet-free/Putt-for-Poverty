@@ -636,9 +636,13 @@ export function Register({ user, participant }: { user: any, participant: any })
 
             <div className="space-y-4 relative z-10">
               {!LOBBIES_ENABLED ? (
-                <div className="bg-emerald-700/30 p-4 rounded-xl text-center border border-emerald-400/20">
-                  <p className="text-xs font-bold text-emerald-100">You'll submit your rounds here during the event week.</p>
-                </div>
+                <button
+                  onClick={() => navigate('/my-rounds')}
+                  className="w-full bg-white text-emerald-900 p-4 rounded-xl font-black text-sm flex items-center justify-center gap-2 hover:bg-emerald-50 transition-colors"
+                >
+                  MY ROUNDS
+                  <Trophy size={18} />
+                </button>
               ) : participant?.paidRounds > participant?.usedRounds ? (
                 <button 
                   onClick={() => navigate('/lobbies')}
