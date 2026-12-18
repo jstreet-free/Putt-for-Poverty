@@ -1,17 +1,19 @@
 import { useState } from 'react';
-import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   collection, query, orderBy, limit,
   startAfter, getDocs, documentId,
-  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch,
+  doc, getDoc, setDoc, updateDoc, deleteDoc,
   QueryDocumentSnapshot, DocumentData,
 } from 'firebase/firestore';
 import { setUserRole } from '../lib/adminRoles';
-import { Verification, missingProfileFields, verificationStatus, normalisePostcode } from '../lib/profile';
+import { Verification, verificationStatus, normalisePostcode } from '../lib/profile';
+import { rejectPlayer, verifyPlayer } from '../lib/verification';
+import { VerificationBox } from '../components/admin/VerificationBox';
 import {
   Search, Users, X, Mail, MapPin, Trophy, FileCheck,
-  FileX, ExternalLink, Loader2, ChevronDown, Calendar, CheckCircle,
-  Pencil, Save, Ban, ShieldCheck, ShieldOff, Trash2, XCircle, Clock, AlertTriangle, IdCard,
+  FileX, ExternalLink, Loader2, ChevronDown, Calendar,
+  Pencil, Save, Ban, ShieldCheck, ShieldOff, Trash2, IdCard,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -147,48 +149,11 @@ export function AdminUsers() {
     setSelectedUser(prev => prev && prev.id === id ? { ...prev, ...patch } : prev);
   };
 
-  // Verifying also makes sure the player is on the Players List, and moves
-  // any rounds they paid for before they had a participant record
-  // (pendingPaidRounds, set by /api/verify-payment) onto it.
   const handleVerify = async (u: AdminParticipant) => {
     setVerifying(prev => ({ ...prev, [u.id]: true }));
     try {
-      const userRef = doc(db, 'users', u.id);
-      const partRef = doc(db, 'participants', u.id);
-      const [userSnap, partSnap] = await Promise.all([getDoc(userRef), getDoc(partRef)]);
-      const pending = userSnap.data()?.pendingPaidRounds || 0;
-      const verification: Verification = {
-        status: 'verified',
-        reviewedBy: auth.currentUser?.uid || '',
-        reviewedAt: new Date().toISOString(),
-      };
-
-      const batch = writeBatch(db);
-      batch.update(userRef, { verification, ...(pending ? { pendingPaidRounds: 0 } : {}) });
-      if (!partSnap.exists()) {
-        // Public fields only: participant docs are publicly listed.
-        batch.set(partRef, {
-          userId: u.id,
-          name: u.name || '',
-          golfClub: u.golfClub || '',
-          handicap: u.handicap ?? 0,
-          avatarUrl: u.avatarUrl || '',
-          role: u.role === 'admin' ? 'admin' : 'user',
-          paidRounds: pending,
-          usedRounds: 0,
-          updatedAt: new Date().toISOString(),
-        });
-      } else if (pending) {
-        batch.update(partRef, { paidRounds: (partSnap.data()?.paidRounds || 0) + pending, updatedAt: new Date().toISOString() });
-      }
-      await batch.commit();
-
-      applyLocally(u.id, {
-        verification,
-        isParticipant: true,
-        pendingPaidRounds: 0,
-        paidRounds: (partSnap.data()?.paidRounds || 0) + pending,
-      });
+      const { verification, paidRounds } = await verifyPlayer(u);
+      applyLocally(u.id, { verification, isParticipant: true, pendingPaidRounds: 0, paidRounds });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${u.id}`);
     } finally {
@@ -197,17 +162,10 @@ export function AdminUsers() {
   };
 
   const handleReject = async (u: AdminParticipant) => {
-    const reason = rejectReason.trim();
-    if (!reason) return;
+    if (!rejectReason.trim()) return;
     setVerifying(prev => ({ ...prev, [u.id]: true }));
     try {
-      const verification: Verification = {
-        status: 'rejected',
-        reason,
-        reviewedBy: auth.currentUser?.uid || '',
-        reviewedAt: new Date().toISOString(),
-      };
-      await updateDoc(doc(db, 'users', u.id), { verification });
+      const verification = await rejectPlayer(u.id, rejectReason);
       applyLocally(u.id, { verification });
       setRejectReason('');
     } catch (err) {
@@ -644,89 +602,6 @@ export function AdminUsers() {
           </div>
         )}
       </AnimatePresence>
-    </div>
-  );
-}
-
-// Check the CDH number and Handicap Proof against England Golf, then verify
-// or reject with a reason the player will see.
-function VerificationBox({ user, busy, rejectReason, onRejectReasonChange, onVerify, onReject }: {
-  user: AdminParticipant;
-  busy: boolean;
-  rejectReason: string;
-  onRejectReasonChange: (v: string) => void;
-  onVerify: () => void;
-  onReject: () => void;
-}) {
-  const status = verificationStatus(user);
-
-  return (
-    <div className="border-t border-slate-100 pt-6 space-y-4">
-      <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
-        <ShieldCheck size={12} />
-        Verification
-      </div>
-
-      {status === 'incomplete' ? (
-        <div className="bg-slate-50 border-2 border-slate-100 rounded-2xl p-4 space-y-2">
-          <div className="flex items-center gap-2 font-black text-slate-600 text-sm">
-            <AlertTriangle size={16} />
-            Profile incomplete, nothing to check yet
-          </div>
-          <p className="text-xs text-slate-500 font-bold">Missing: {missingProfileFields(user).join(', ')}</p>
-        </div>
-      ) : (
-        <>
-          {status === 'verified' && (
-            <div className="flex items-center gap-2 bg-emerald-50 border-2 border-emerald-200 text-emerald-700 px-4 py-3 rounded-2xl font-black text-sm">
-              <CheckCircle size={18} />
-              VERIFIED{user.verification?.reviewedAt ? ` · ${new Date(user.verification.reviewedAt).toLocaleDateString()}` : ''}
-            </div>
-          )}
-          {status === 'rejected' && (
-            <div className="bg-rose-50 border-2 border-rose-100 text-rose-700 px-4 py-3 rounded-2xl text-sm space-y-1">
-              <div className="flex items-center gap-2 font-black"><XCircle size={18} /> REJECTED</div>
-              {user.verification?.reason && <p className="font-bold">"{user.verification.reason}"</p>}
-            </div>
-          )}
-          {status === 'pending' && (
-            <div className="flex items-center gap-2 bg-blue-50 border-2 border-blue-100 text-blue-700 px-4 py-3 rounded-2xl font-black text-sm">
-              <Clock size={18} />
-              WAITING FOR A CHECK
-            </div>
-          )}
-
-          {status !== 'verified' && (
-            <button
-              onClick={onVerify}
-              disabled={busy}
-              className="w-full flex items-center justify-center gap-2 bg-emerald-600 text-white p-4 rounded-2xl font-black text-sm hover:bg-emerald-700 transition-colors disabled:opacity-60"
-            >
-              {busy ? <Loader2 size={18} className="animate-spin" /> : <CheckCircle size={18} />}
-              VERIFY MEMBERSHIP
-            </button>
-          )}
-
-          <div className="space-y-2">
-            <textarea
-              value={rejectReason}
-              onChange={(e) => onRejectReasonChange(e.target.value)}
-              maxLength={300}
-              rows={2}
-              placeholder="Reason the player will see, e.g. The screenshot doesn't show your handicap index."
-              className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl p-3 text-sm font-bold text-slate-900 focus:border-rose-400 outline-none transition-colors"
-            />
-            <button
-              onClick={onReject}
-              disabled={busy || !rejectReason.trim()}
-              className="w-full flex items-center justify-center gap-2 bg-rose-100 text-rose-700 p-3 rounded-2xl font-black text-xs uppercase hover:bg-rose-200 transition-colors disabled:opacity-50"
-            >
-              <XCircle size={16} />
-              {status === 'verified' ? 'Withdraw verification' : 'Reject'}
-            </button>
-          </div>
-        </>
-      )}
     </div>
   );
 }

@@ -254,6 +254,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Admins' private notes about a player (Event Week player panel).
+    match /adminNotes/{userId} {
+      allow read, write: if isAdmin();
+    }
+
     // --- Push notifications ---
     // One doc per device, keyed by its FCM token, owned by whoever signed in
     // on it last, so a phone that changes hands stops getting the previous

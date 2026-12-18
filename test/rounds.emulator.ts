@@ -31,7 +31,7 @@ const BODY = {
 };
 
 async function clear() {
-  for (const name of ['rounds', 'checkIns', 'participants', 'users', 'courses', 'settings']) {
+  for (const name of ['rounds', 'checkIns', 'participants', 'users', 'courses', 'settings', 'publishedResults']) {
     const snap = await db.collection(name).get();
     await Promise.all(snap.docs.map((d) => d.ref.delete()));
   }
@@ -151,4 +151,42 @@ test('approving, and setting and clearing a handicap override', async () => {
   round = (await db.doc(`rounds/${id}`).get()).data()!;
   assert.equal(round.handicapOverride, undefined);
   await assert.rejects(review('admin', { roundId: id, decision: 'handicap', handicapOverride: 99 }), /-10 to 54/);
+});
+
+test('publishing writes verified players\' best approved rounds, and unpublishing removes them', async () => {
+  const { publish, unpublish } = await import('../api/rounds');
+  await seed({ paid: 3, profile: { verification: { status: 'verified' } } });
+  await db.doc('users/other').set({
+    name: 'Una Verified-Not', golfClub: 'Elsewhere', clubPostcode: 'B1 1AA', gender: 'female', handicap: 20,
+    cdhNumber: '1000000009', membershipProofUrl: 'https://example.test/p.png',
+  });
+  const { id: good } = await submit(UID, { ...BODY, strokes: PARS.map((p, i) => (i < 4 ? p : p + 1)) });
+  const { id: worse } = await submit(UID, BODY);
+  const { id: pending } = await submit(UID, { ...BODY, strokes: PARS });
+  await review('admin', { roundId: good, decision: 'approve' });
+  await review('admin', { roundId: worse, decision: 'approve' });
+  await db.doc('rounds/una').set({
+    userId: 'other', courseId: 'belfry', tee: 'women', strokes: PARS, handicapIndex: 20, status: 'approved',
+    datePlayed: today, submittedAt: new Date().toISOString(),
+  });
+
+  const result = await publish('admin');
+  assert.equal(result.count, 1);
+  assert.deepEqual(result.unverified, ['Una Verified-Not']);
+
+  const published = (await db.doc('publishedResults/eventWeek').get()).data()!;
+  assert.equal(published.rows.length, 1);
+  assert.equal(published.rows[0].name, 'Sam Player');
+  assert.equal(published.rows[0].position, 1);
+  assert.equal(published.rows[0].bestRoundId, undefined);
+  // Index 18.4 off slope 128 / rating 70.4 is a playing handicap of 18, so
+  // bogey golf is 36; four pars on top make it 40. The pending 54-point
+  // card doesn't count.
+  assert.equal(published.rows[0].points, 40);
+  assert.ok((await db.doc('settings/event').get()).get('resultsPublishedAt'));
+  void pending;
+
+  await unpublish();
+  assert.equal((await db.doc('publishedResults/eventWeek').get()).exists, false);
+  assert.equal((await db.doc('settings/event').get()).get('resultsPublishedAt'), undefined);
 });

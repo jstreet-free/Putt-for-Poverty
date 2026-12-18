@@ -6,6 +6,7 @@ import { isCompleteProfile, isValidHandicapIndex } from './_lib/profile.js';
 import { submissionWindowError } from './_lib/roundRules.js';
 import { parseRoundSubmission } from './_lib/rounds.js';
 import { teeForGender } from './_lib/tees.js';
+import { ResultRound, buildRanking } from './_lib/results.js';
 
 // Rounds in the Event Week (CONTEXT.md: Round, Credit, Check-in, Approved
 // Round, Rejected Round). POST { action, ... }:
@@ -18,6 +19,10 @@ import { teeForGender } from './_lib/tees.js';
 //               reason?, returnCredit?, handicapOverride? }   admin only
 //             Approve, reject (with a reason the player sees, and whether
 //             the credit comes back), or set a handicap index for this round.
+//   'publish' {}   admin only. Writes the Published Results
+//             (publishedResults/eventWeek): each Verified player's Best
+//             Round, ranked. Publishing again replaces them.
+//   'unpublish' {} admin only. Takes them down again.
 //
 // Clients can't write rounds/ at all (firestore.rules); points are never
 // stored, only worked out from the round and its course.
@@ -30,11 +35,13 @@ export default async function handler(req: any, res: any) {
     const body = req.body || {};
 
     if (body.action === 'submit') return res.status(200).json(await submit(caller.uid, body));
-    if (body.action === 'review') {
-      if (!(await isAdminCaller(caller))) throw new HttpError(403, 'Only an admin can review rounds.');
-      return res.status(200).json(await review(caller.uid, body));
+    if (['review', 'publish', 'unpublish'].includes(body.action)) {
+      if (!(await isAdminCaller(caller))) throw new HttpError(403, 'Only an admin can do that.');
+      if (body.action === 'review') return res.status(200).json(await review(caller.uid, body));
+      if (body.action === 'publish') return res.status(200).json(await publish(caller.uid));
+      return res.status(200).json(await unpublish());
     }
-    throw new HttpError(400, "action must be 'submit' or 'review'.");
+    throw new HttpError(400, "action must be 'submit', 'review', 'publish' or 'unpublish'.");
   } catch (err) {
     sendError(res, err);
   }
@@ -155,5 +162,42 @@ export async function review(adminUid: string, body: any) {
     }
   });
 
+  return { ok: true };
+}
+
+const RESULTS_DOC = 'publishedResults/eventWeek';
+
+export async function publish(adminUid: string) {
+  const roundSnaps = await db.collection('rounds').where('status', '==', 'approved').get();
+  const rounds = roundSnaps.docs.map((d) => ({ id: d.id, ...d.data() } as ResultRound));
+
+  const userIds = [...new Set(rounds.map((r) => r.userId))];
+  const courseIds = [...new Set(rounds.map((r) => r.courseId))];
+  const [userSnaps, courseSnaps] = await Promise.all([
+    userIds.length ? db.getAll(...userIds.map((id) => db.collection('users').doc(id))) : Promise.resolve([]),
+    courseIds.length ? db.getAll(...courseIds.map((id) => db.collection('courses').doc(id))) : Promise.resolve([]),
+  ]);
+  const players = new Map(userSnaps.filter((d) => d.exists).map((d) => [d.id, d.data() as any]));
+  const courses = new Map(courseSnaps.filter((d) => d.exists).map((d) => [d.id, d.data() as any]));
+
+  const { rows, unverified } = buildRanking({ rounds, players, courses, verifiedOnly: true });
+  const publishedAt = new Date().toISOString();
+  const batch = db.batch();
+  batch.set(db.doc(RESULTS_DOC), {
+    publishedAt,
+    publishedBy: adminUid,
+    rows: rows.map(({ bestRoundId, verified, ...row }) => row),
+  });
+  batch.set(db.collection('settings').doc('event'), { resultsPublishedAt: publishedAt }, { merge: true });
+  await batch.commit();
+
+  return { publishedAt, count: rows.length, unverified: unverified.map((id) => players.get(id)?.name || id) };
+}
+
+export async function unpublish() {
+  const batch = db.batch();
+  batch.delete(db.doc(RESULTS_DOC));
+  batch.set(db.collection('settings').doc('event'), { resultsPublishedAt: FieldValue.delete() }, { merge: true });
+  await batch.commit();
   return { ok: true };
 }

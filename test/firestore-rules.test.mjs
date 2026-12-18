@@ -602,3 +602,18 @@ test('an admin CAN still edit an old record that has a score, but not the score'
   await assertSucceeds(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { paidRounds: 2 }));
   await assertFails(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { score: 44 }));
 });
+
+test('admin notes are for admins only', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+    await setDoc(doc(db, 'adminNotes/' + PLAYER), { text: 'Called the club', updatedBy: 'boss', updatedAt: 'x' });
+  });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(getDoc(doc(asPlayer, 'adminNotes/' + PLAYER)));
+  await assertFails(setDoc(doc(asPlayer, 'adminNotes/' + PLAYER), { text: 'all fine' }));
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'adminNotes/' + PLAYER)));
+
+  const asAdmin = testEnv.authenticatedContext('boss').firestore();
+  await assertSucceeds(getDoc(doc(asAdmin, 'adminNotes/' + PLAYER)));
+  await assertSucceeds(setDoc(doc(asAdmin, 'adminNotes/' + PLAYER), { text: 'Membership confirmed', updatedBy: 'boss', updatedAt: 'y' }));
+});

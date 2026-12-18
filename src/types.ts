@@ -338,6 +338,7 @@ export interface EventSettings {
   dateLabel: string; 
   startDate?: string;
   endDate?: string; 
+  resultsPublishedAt?: string;  // set by /api/rounds when an admin publishes
   updatedAt?: string;
   updatedBy?: string;
 }

@@ -122,6 +122,34 @@ export interface RoundInput {
   checkInId?: string;
 }
 
+async function roundsApi<T>(body: Record<string, unknown>, failure: string): Promise<T> {
+  const idToken = await auth.currentUser?.getIdToken();
+  const res = await fetch('/api/rounds', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `${failure} (${res.status}).`);
+  return data as T;
+}
+
+// Admin only (the server checks).
+export function reviewRound(input:
+  | { roundId: string; decision: 'approve' }
+  | { roundId: string; decision: 'reject'; reason: string; returnCredit: boolean }
+  | { roundId: string; decision: 'handicap'; handicapOverride: number | null }) {
+  return roundsApi<{ ok: true }>({ action: 'review', ...input }, 'Could not save the review');
+}
+
+export function publishResults() {
+  return roundsApi<{ publishedAt: string; count: number; unverified: string[] }>({ action: 'publish' }, 'Could not publish');
+}
+
+export function unpublishResults() {
+  return roundsApi<{ ok: true }>({ action: 'unpublish' }, 'Could not unpublish');
+}
+
 export async function submitRound(input: RoundInput): Promise<{ id: string }> {
   const idToken = await auth.currentUser?.getIdToken();
   const res = await fetch('/api/rounds', {

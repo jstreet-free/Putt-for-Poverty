@@ -138,6 +138,21 @@ Built as a new "Event" admin area. It replaces the old "Score Moderation" tab, [
 - **Club map.** The Leaflet map moves out of the public `/map` into the admin area and plots Home Clubs with their players.
 - **Event settings.** Start and end dates become required for the event, and the 48-hour Grace Period is shown. A **Publish results** button, with an unpublish option.
 
+**Built.**
+
+- **Admin tab "Event Week"** ([AdminEventWeek.tsx](../src/components/admin/AdminEventWeek.tsx)) replaces "Score Moderation". `AdminScores.tsx` is deleted. It has four views:
+  - **Approval queue:** rounds waiting for a check, flagged ones first. Each one is a [RoundReview](../src/components/admin/RoundReview.tsx) card showing the Card Photo, the England Golf screenshot, the check-in, and the holes with par, SI, shots received and points. It has Approve, Reject (a reason plus "give the credit back", ticked by default) and a per-round handicap override.
+  - **Ranking:** every player, verified or not, with flag counts and round counts. A switch includes rounds still waiting for a check.
+  - **Players & clubs:** the admin-only [ClubMap](../src/components/admin/ClubMap.tsx) of Home Clubs, plus the players waiting for verification.
+  - **Publish results:** a preview of exactly what will be published, warnings (submissions still open, rounds still waiting, unverified players left out), Publish / Publish again, and Unpublish.
+- **Player panel** ([PlayerPanel.tsx](../src/components/admin/PlayerPanel.tsx)) opens from any name or avatar. It shows the profile, a map pin, Verify/Reject, credits, admin notes and every round.
+- **One ranking function.** [api/_lib/results.ts](../api/_lib/results.ts) (`buildRanking`, mirrored in `src/lib/results.ts`) serves both the admin screen and the server, so the preview always matches what Publish writes. Tests: [test/results.test.ts](../test/results.test.ts).
+- **`publish` / `unpublish`** are admin actions on [api/rounds.ts](../api/rounds.ts). Publish writes `publishedResults/eventWeek` (verified players only, no round ids) and `settings/event.resultsPublishedAt`. Unpublish removes both. Publishing again replaces the earlier results. This is covered by `test/rounds.emulator.ts`.
+- **Data hook:** [src/lib/eventAdmin.ts](../src/lib/eventAdmin.ts) live-reads rounds, users, participants and courses, then works out points and Round Flags on the admin's device.
+- **Admin notes** are stored in `adminNotes/{uid}`, which only admins can read or write. There's a rules test for this.
+- **Verify/Reject** moved to [src/lib/verification.ts](../src/lib/verification.ts) and [VerificationBox.tsx](../src/components/admin/VerificationBox.tsx), and are shared with the user directory.
+- **Event Settings:** both dates are now required. The form shows the counting days and the submission deadline. The Publish button lives in the Event Week tab rather than in Event Settings, because it needs the ranking next to it.
+
 ## Phase 7: Wording and docs
 
 - Rewrite [Rules.tsx](../src/pages/Rules.tsx): net Stableford at 95%, Tees, Best Round, Marker and Card Photo, verification ("your round only counts once you're verified"), rejection and credits.

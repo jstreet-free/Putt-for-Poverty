@@ -14,18 +14,18 @@ import { Link } from 'react-router-dom';
 import { AdminAppUsage } from '../components/admin/AdminAppUsage';
 import { AdminContent } from '../components/admin/AdminContent';
 import { AdminNeeds } from '../components/admin/AdminNeeds';
-import { AdminScores } from '../components/admin/AdminScores';
+import { AdminEventWeek } from '../components/admin/AdminEventWeek';
 import { AdminWarnings } from '../components/admin/AdminWarnings';
 import { AdminEventSettings } from '../components/admin/AdminEventSettings';
 import { LOBBIES_ENABLED } from '../lib/features';
 
-type AdminTab = 'overview' | 'usage' | 'content' | 'needs' | 'scores' | 'warnings' | 'event' | 'courses';
+type AdminTab = 'overview' | 'usage' | 'content' | 'needs' | 'week' | 'warnings' | 'event' | 'courses';
 
 const TABS: { id: AdminTab; label: string; icon: any }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'week', label: 'Event Week', icon: Trophy },
   { id: 'usage', label: 'Daily App Usage', icon: Activity },
   { id: 'courses', label: 'Courses', icon: Flag },
-  { id: 'scores', label: 'Score Moderation', icon: Trophy },
   { id: 'content', label: 'Content & Newsletter', icon: Megaphone },
   { id: 'needs', label: 'Community Needs', icon: Megaphone },
   { id: 'warnings', label: 'Warnings & Alerts', icon: AlertTriangle },
@@ -206,7 +206,7 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
       {activeTab === 'content' && <AdminContent />}
       {activeTab === 'needs' && <AdminNeeds />}
       {activeTab === 'courses' && <AdminCourses />}
-      {activeTab === 'scores' && <AdminScores />}
+      {activeTab === 'week' && <AdminEventWeek />}
       {activeTab === 'warnings' && <AdminWarnings />}
       {activeTab === 'event' && <AdminEventSettings />}
 
