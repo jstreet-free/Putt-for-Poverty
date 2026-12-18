@@ -45,9 +45,10 @@ Net Stableford needs a **Stroke Index** for each hole and a **Slope** and **Cour
   - `tees.women = { colour: 'red', pars, strokeIndex, slope, courseRating }`
 
   The existing `pars` becomes the men's pars.
-- **What "checked" means.** A course counts as checked only when both Tees are complete. `strokeIndex` must be 1–18 with each number used once, `slope` must be between 55 and 155, and `courseRating` must be plausible for the par.
-- **Admin course editor.** [AdminCourses.tsx](../src/components/admin/AdminCourses.tsx) gets inputs for both Tees.
-- **Courses a player adds.** The player gives the club name, postcode and course name, which creates an Unchecked Course. The admin fills in the rest from the club's scorecard or website.
+- **Event-Ready Course.** "Checked" still means an admin confirmed the pars, so lobby courses keep working. A separate check, `eventReadiness()` in `src/lib/tees.ts`, decides whether rounds on a course get points: it must be 18 holes, checked, and have both Tees complete. `strokeIndex` must use 1–18 once each, `slope` must be a whole number from 55 to 155, and `courseRating` must have at most one decimal place and be within 15 of par.
+- **Pars per Tee.** The course's `pars` are the men's. `tees.women.pars` is stored only when the women's pars differ.
+- **Admin course editor.** [AdminCourses.tsx](../src/components/admin/AdminCourses.tsx) adds a postcode (looked up to place the course on the map), plus slope, course rating and stroke index for each Tee. Courses are grouped as: waiting to be checked, checked but needing tee details, and ready for the Event Week.
+- **Courses a player adds.** `POST /api/courses` `add` now also accepts a postcode and Tees, copied from the scorecard, which is checked the same way. The round form in Phase 4 uses this, and the course stays unchecked until an admin confirms it.
 - Update the Firestore rules for `courses` to match.
 - **Before July:** admins pre-load the courses they expect players to use.
 

@@ -47,10 +47,14 @@ The courses the charity has saved, each checked or added by an admin. A course f
 _Avoid_: course database, club list
 
 **Unchecked Course**:
-A course a player added to the Course List when submitting a round. A round on it gets no points until an admin has checked its pars, Stroke Index, Slope and Course Rating.
+A course a player added to the Course List whose pars an admin hasn't confirmed yet.
+
+**Event-Ready Course**:
+A checked 18-hole course with both Tees complete. Only rounds on one get Stableford Points.
+_Avoid_: complete course, valid course
 
 **Tee**:
-The set of tee boxes a round is played from. In the Event Week men play off yellow and women off red.
+The set of tee boxes a round is played from, with its own Stroke Index, Slope, Course Rating and, where they differ, pars. In the Event Week men play off yellow and women off red.
 _Avoid_: tee box (for the set), markers
 
 **Check-in**:

@@ -189,6 +189,22 @@ service cloud.firestore {
     // Public: anyone can see the courses and their pars. Players add courses
     // through POST /api/courses (unchecked until an admin checks them); only
     // admins edit, check or delete them here.
+    // A Tee's shape (src/lib/tees.ts validates every value before saving).
+    function validTee(t, holes) {
+      return t is map &&
+             t.keys().hasOnly(['pars', 'strokeIndex', 'slope', 'courseRating']) &&
+             t.strokeIndex is list && t.strokeIndex.size() == holes &&
+             t.slope is int && t.slope >= 55 && t.slope <= 155 &&
+             t.courseRating is number &&
+             (!('pars' in t) || (t.pars is list && t.pars.size() == holes));
+    }
+    function validTees(d) {
+      return !('tees' in d) ||
+             (d.tees is map && d.tees.keys().hasOnly(['men', 'women']) &&
+              (!('men' in d.tees) || validTee(d.tees.men, d.holes)) &&
+              (!('women' in d.tees) || validTee(d.tees.women, d.holes)));
+    }
+
     match /courses/{courseId} {
       allow read: if true;
       allow create: if false;
@@ -196,7 +212,9 @@ service cloud.firestore {
                     incoming().name is string && incoming().name.size() >= 3 && incoming().name.size() <= 120 &&
                     incoming().holes in [9, 18] &&
                     incoming().pars is list && incoming().pars.size() == incoming().holes &&
-                    incoming().checked is bool;
+                    incoming().checked is bool &&
+                    (!('postcode' in incoming()) || (incoming().postcode is string && incoming().postcode.size() <= 12)) &&
+                    validTees(incoming());
       allow delete: if isAdmin();
     }
 

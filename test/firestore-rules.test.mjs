@@ -469,3 +469,43 @@ test('an admin CAN verify and reject a player (control)', async () => {
   await assertSucceeds(updateDoc(doc(asAdmin, 'users/' + PLAYER), { verification: { status: 'verified', reviewedBy: 'admin-uid' } }));
   await assertSucceeds(updateDoc(doc(asAdmin, 'users/' + PLAYER), { verification: { status: 'rejected', reason: 'No CDH match' } }));
 });
+
+// --- Course Tees (Event Week) ---
+
+const PARS_18 = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 3, 5, 4, 4, 3, 4, 5];
+const SI_18 = [7, 1, 15, 11, 3, 13, 17, 5, 9, 8, 2, 16, 12, 4, 14, 18, 6, 10];
+const COURSE_18 = { ...COURSE, holes: 18, pars: PARS_18, checked: true };
+const MEN_TEE = { strokeIndex: SI_18, slope: 128, courseRating: 70.4 };
+
+async function asCourseAdmin() {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'courses/c18'), COURSE_18);
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+  });
+  return testEnv.authenticatedContext('boss').firestore();
+}
+
+test('an admin CAN add tees and a postcode to a course (control)', async () => {
+  const asAdmin = await asCourseAdmin();
+  await assertSucceeds(updateDoc(doc(asAdmin, 'courses/c18'), {
+    postcode: 'B76 9PR',
+    tees: { men: MEN_TEE, women: { ...MEN_TEE, pars: PARS_18, slope: 131, courseRating: 74.1 } },
+  }));
+});
+
+test('a tee needs a stroke index for every hole', async () => {
+  const asAdmin = await asCourseAdmin();
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { men: { ...MEN_TEE, strokeIndex: SI_18.slice(0, 9) } } }));
+});
+
+test('a tee slope must be a whole number from 55 to 155', async () => {
+  const asAdmin = await asCourseAdmin();
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { men: { ...MEN_TEE, slope: 200 } } }));
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { men: { ...MEN_TEE, slope: 128.5 } } }));
+});
+
+test('only men\'s and women\'s tees, with no extra fields', async () => {
+  const asAdmin = await asCourseAdmin();
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { white: MEN_TEE } }));
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { men: { ...MEN_TEE, note: 'x' } } }));
+});

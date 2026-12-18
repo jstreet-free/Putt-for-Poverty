@@ -1,5 +1,6 @@
 import type { LobbyFormat, TeamStandingRow } from './lib/teamScoring';
 import type { Gender, Verification } from './lib/profile';
+import type { CourseTees } from './lib/tees';
 
 export interface Participant {
   id: string;
@@ -140,9 +141,11 @@ export interface Course {
   id: string;
   name: string;
   holes: 9 | 18;
-  pars: number[];   // one per hole, always complete
+  pars: number[];   // one per hole, always complete; the men's (yellow tee) pars
   checked: boolean; // an admin has confirmed the pars; false = Unchecked Course
   source: 'map' | 'typed';
+  postcode?: string;
+  tees?: CourseTees; // stroke index, slope and course rating per Tee (lib/tees.ts)
   lat?: number;
   lng?: number;
   addedBy: string;
