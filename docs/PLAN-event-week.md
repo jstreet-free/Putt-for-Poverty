@@ -28,11 +28,12 @@ Can ship before the event.
   - New: `verification: { status: 'pending' | 'verified' | 'rejected', reason?, reviewedBy?, reviewedAt? }`.
 - **Geocoding the postcode.** Use postcodes.io for UK postcodes (free, no key) and fall back to Nominatim, which is already used, for postcodes outside the UK.
 - **Register page.** Remove the home-location block. Add the club postcode, gender, CDH number and the Handicap Proof upload, with an instruction to screenshot My England Golf showing name, club and handicap index. Show a Complete Profile checklist, the verification status and any rejection reason.
-- **Completeness check.** A pure function `isCompleteProfile(user)`, shared by client and server. Changing the CDH number, the Handicap Proof or the name sets verification back to `pending`.
+- **Completeness check.** A pure function `isCompleteProfile(user)`, shared by client and server. Changing the name, Home Club, Club Postcode, CDH number or Handicap Proof sets verification back to `pending`. Changing the handicap index doesn't, because it changes all the time.
+- **Players List entry.** The first time a profile is complete, the player's public `participants` record is created, so they can buy credits before they're verified.
 - **Payment.** Buy Credits is enabled only with a Complete Profile. [create-checkout-session.ts](../api/create-checkout-session.ts) checks this as well.
 - **Rules.** The owner can't write `verification`. Only admins can.
-- **Admin.** A verification queue in Admin Users: open the proof, look the player up on England Golf, then **Verify** or **Reject with reason**.
-- **Migration script** in `scripts/`, with a dry-run flag. It deletes `location` from `users` and `participants`, and deletes `participants.score`.
+- **Admin.** A verification queue in Admin Users: open the proof, look the player up on England Golf, then **Verify** or **Reject with reason**. Verify replaces the old "Make Participant" button. It also moves any `pendingPaidRounds` onto the participant record.
+- **Migration script.** [scripts/remove-home-locations.ts](../scripts/remove-home-locations.ts) deletes `location` from `users` and `participants`. It does a dry run unless given `--apply`. Deleting `participants.score` moves to Phase 5, together with the leaderboard that reads it.
 
 ## Phase 2: Course data for Stableford
 
@@ -101,7 +102,7 @@ Pure code, written test-first.
 - `/leaderboard` becomes `/players`, and the old URL redirects.
   - **Before publishing:** players with a Complete Profile, in alphabetical order, showing avatar, name and Home Club. No points and no order by score.
   - **After publishing:** the Published Results from `results/eventWeek`: rank, name, Home Club and Best Round points.
-- **Points are hidden in the database, not only on the page.** The `participants` docs no longer hold a score. Points exist only in `rounds`, which players can't list, and in `results`, which exists only after publishing.
+- **Points are hidden in the database, not only on the page.** A migration deletes `participants.score`, so the `participants` docs no longer hold a score. Points exist only in `rounds`, which players can't list, and in `results`, which exists only after publishing.
 - **Firestore rules tests** in [test/firestore-rules.test.mjs](../test/firestore-rules.test.mjs):
   - a player can't read another player's round or check-in;
   - a player can't write `verification` or `rounds`;

@@ -226,9 +226,8 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-100">
                     <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest">Golfer</th>
-                    <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest">Club & Course</th>
+                    <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest">Home Club</th>
                     <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest text-center">Rounds</th>
-                    <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest">Location</th>
                     <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest text-center">Role</th>
                   </tr>
                 </thead>
@@ -241,17 +240,10 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
                       </td>
                       <td className="px-6 py-4">
                         <div className="text-sm font-bold text-slate-800">{p.golfClub}</div>
-                        <div className="text-xs text-slate-400 font-medium">{p.course}</div>
                       </td>
                       <td className="px-6 py-4 text-center">
                         <div className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 px-2 py-1 rounded-lg text-xs font-black">
                           {p.usedRounds || 0} / {p.paidRounds || 0}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-1 text-xs font-bold text-slate-500">
-                          <MapPin size={12} className="shrink-0" />
-                          <span className="truncate max-w-[150px]">{p.location?.label || 'Not set'}</span>
                         </div>
                       </td>
                       <td className="px-6 py-4 text-center">

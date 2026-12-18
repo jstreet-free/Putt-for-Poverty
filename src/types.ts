@@ -1,4 +1,5 @@
 import type { LobbyFormat, TeamStandingRow } from './lib/teamScoring';
+import type { Gender, Verification } from './lib/profile';
 
 export interface Participant {
   id: string;
@@ -50,14 +51,20 @@ export interface AppUser {
   emailLower?: string;
   role?: 'user' | 'admin';
   status?: 'active' | 'suspended';
-  golfClub?: string;
+  golfClub?: string;            // the Home Club
+  clubPostcode?: string;
+  clubLat?: number;             // from the postcode, for the admin map
+  clubLng?: number;
+  gender?: Gender;
+  cdhNumber?: string;
   course?: string;
-  handicap?: number;
+  handicap?: number;            // handicap index
   createdAt?: string;
   updatedAt?: string;
-  location?: { label?: string; lat?: number; lng?: number };
-  membershipProofUrl?: string;
+  membershipProofUrl?: string;  // the Handicap Proof
   membershipProofFileName?: string;
+  verification?: Verification;
+  pendingPaidRounds?: number;
   avatarUrl?: string;
   [key: string]: any;
 }

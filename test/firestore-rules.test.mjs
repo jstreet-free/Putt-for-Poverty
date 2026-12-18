@@ -404,3 +404,68 @@ test('an outsider cannot read team cards', async () => {
 //   2. In another terminal: node --test test/firestore-rules.test.mjs
 // Or in one step:
 //   npx firebase-tools emulators:exec --only firestore "node --test test/firestore-rules.test.mjs"
+
+// --- Verification (Event Week) ---
+
+const VERIFIED_PLAYER = {
+  uid: PLAYER, role: 'user', name: 'Player', golfClub: 'Test Club', clubPostcode: 'B76 9PR',
+  gender: 'male', handicap: 18, cdhNumber: '1012345678', membershipProofUrl: 'https://example.test/p.png',
+  verification: { status: 'verified', reviewedBy: 'admin-uid', reviewedAt: '2027-06-01T00:00:00.000Z' },
+};
+
+test('a player cannot verify themselves', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), { ...VERIFIED_PLAYER, verification: { status: 'pending' } }); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { verification: { status: 'verified' } }));
+});
+
+test('a new user cannot create their users doc already verified', async () => {
+  const asNew = testEnv.authenticatedContext('newcomer').firestore();
+  await assertFails(setDoc(doc(asNew, 'users/newcomer'), { uid: 'newcomer', verification: { status: 'verified' } }));
+});
+
+test('a rejected player cannot clear the rejection without changing anything', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), { ...VERIFIED_PLAYER, verification: { status: 'rejected', reason: 'Blurry' } }); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { verification: { status: 'verified' } }));
+});
+
+test('a verified player cannot change their CDH number and stay verified', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { cdhNumber: '9999999999' }));
+});
+
+test('a verified player cannot swap their proof and stay verified', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { membershipProofUrl: 'https://example.test/other.png' }));
+});
+
+test('a verified player CAN change their CDH number by going back to the queue (control)', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(updateDoc(doc(asPlayer, 'users/' + PLAYER), { cdhNumber: '9999999999', verification: { status: 'pending' } }));
+});
+
+test('a verified player CAN change their handicap and stay verified (control)', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(updateDoc(doc(asPlayer, 'users/' + PLAYER), { handicap: 16.2 }));
+});
+
+test('a player cannot set a gender outside the two tee sets', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { gender: 'other-tees' }));
+});
+
+test('an admin CAN verify and reject a player (control)', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/admin-uid'), { uid: 'admin-uid', role: 'admin' });
+    await setDoc(doc(db, 'users/' + PLAYER), { ...VERIFIED_PLAYER, verification: { status: 'pending' } });
+  });
+  const asAdmin = testEnv.authenticatedContext('admin-uid').firestore();
+  await assertSucceeds(updateDoc(doc(asAdmin, 'users/' + PLAYER), { verification: { status: 'verified', reviewedBy: 'admin-uid' } }));
+  await assertSucceeds(updateDoc(doc(asAdmin, 'users/' + PLAYER), { verification: { status: 'rejected', reason: 'No CDH match' } }));
+});

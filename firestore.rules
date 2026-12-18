@@ -36,6 +36,20 @@ service cloud.firestore {
              data.handicap is number;
     }
 
+    // Profile fields a player writes themselves; src/lib/profile.ts checks
+    // them properly, these are the limits nothing should get past.
+    function validProfileFields(d) {
+      return (!('gender' in d) || d.gender in ['male', 'female']) &&
+             (!('cdhNumber' in d) || (d.cdhNumber is string && d.cdhNumber.size() <= 20)) &&
+             (!('clubPostcode' in d) || (d.clubPostcode is string && d.clubPostcode.size() <= 12));
+    }
+    // Only an admin verifies or rejects a player. A player may only put
+    // themselves back in the queue ({status: 'pending'}), and must do so when
+    // they change anything an admin checked (VERIFIED_FIELDS in profile.ts).
+    function pendingVerification() {
+      return incoming().get('verification', {'status': 'pending'}) == {'status': 'pending'};
+    }
+
     // --- Collections ---
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdmin();
@@ -46,11 +60,17 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                     incoming().get('role', 'user') == 'user' &&
                     incoming().get('status', 'active') == 'active' &&
-                    !incoming().keys().hasAny(['pendingPaidRounds', 'processedSessions']);
+                    !incoming().keys().hasAny(['pendingPaidRounds', 'processedSessions']) &&
+                    validProfileFields(incoming()) &&
+                    pendingVerification();
 
       allow update: if isAdmin() ||
                     (isOwner(userId) &&
-                     !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'pendingPaidRounds', 'processedSessions']));
+                     !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'pendingPaidRounds', 'processedSessions']) &&
+                     validProfileFields(incoming()) &&
+                     (!incoming().diff(existing()).affectedKeys().hasAny(['verification']) || pendingVerification()) &&
+                     (!incoming().diff(existing()).affectedKeys().hasAny(['name', 'golfClub', 'clubPostcode', 'cdhNumber', 'membershipProofUrl']) ||
+                      pendingVerification()));
     
       allow delete: if isAdmin();
 
