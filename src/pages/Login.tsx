@@ -165,8 +165,8 @@ export function Login({ user }: { user: any }) {
           <ul className="space-y-4">
             {[
               { icon: Users, text: 'Set up your golfer profile' },
-              { icon: Trophy, text: 'Track your rounds and score' },
-              { icon: ShieldCheck, text: '100% of your entry goes to charity' },
+              { icon: Trophy, text: 'Submit your rounds and see your points' },
+              { icon: ShieldCheck, text: '100% of every round goes to charity' },
             ].map((item, i) => (
               <li key={i} className="flex items-center gap-3 text-slate-600 font-semibold">
                 <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
