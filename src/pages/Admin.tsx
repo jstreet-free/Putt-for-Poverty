@@ -14,17 +14,18 @@ import { Link } from 'react-router-dom';
 import { AdminAppUsage } from '../components/admin/AdminAppUsage';
 import { AdminContent } from '../components/admin/AdminContent';
 import { AdminNeeds } from '../components/admin/AdminNeeds';
-import { AdminScores } from '../components/admin/AdminScores';
+import { AdminEventWeek } from '../components/admin/AdminEventWeek';
 import { AdminWarnings } from '../components/admin/AdminWarnings';
 import { AdminEventSettings } from '../components/admin/AdminEventSettings';
+import { LOBBIES_ENABLED } from '../lib/features';
 
-type AdminTab = 'overview' | 'usage' | 'content' | 'needs' | 'scores' | 'warnings' | 'event' | 'courses';
+type AdminTab = 'overview' | 'usage' | 'content' | 'needs' | 'week' | 'warnings' | 'event' | 'courses';
 
 const TABS: { id: AdminTab; label: string; icon: any }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'week', label: 'Event Week', icon: Trophy },
   { id: 'usage', label: 'Daily App Usage', icon: Activity },
   { id: 'courses', label: 'Courses', icon: Flag },
-  { id: 'scores', label: 'Score Moderation', icon: Trophy },
   { id: 'content', label: 'Content & Newsletter', icon: Megaphone },
   { id: 'needs', label: 'Community Needs', icon: Megaphone },
   { id: 'warnings', label: 'Warnings & Alerts', icon: AlertTriangle },
@@ -124,7 +125,7 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <h1 className="text-5xl font-black text-slate-900 tracking-tight">ADMIN <span className="text-blue-600">HUB</span></h1>
-          <p className="text-slate-500 font-medium">Monitoring the global Putt for Poverty leaderboard & participants.</p>
+          <p className="text-slate-500 font-medium">Running the Event Week: players, rounds and courses.</p>
         </div>
         <div className="flex flex-wrap gap-4">
           <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-3">
@@ -149,37 +150,41 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
             USER DIRECTORY
             <ArrowRight size={16} />
           </Link>
-          <Link
-            to="/lobbies"
-            className="bg-white text-slate-700 px-5 py-3 rounded-3xl font-black text-sm hover:bg-slate-100 transition-all shadow-sm border border-slate-100 flex items-center gap-2"
-          >
-            <Users size={18} className="text-emerald-500" />
-            MANAGE LOBBIES
-            <ArrowRight size={16} />
-          </Link>
+          {LOBBIES_ENABLED && (
+            <Link
+              to="/lobbies"
+              className="bg-white text-slate-700 px-5 py-3 rounded-3xl font-black text-sm hover:bg-slate-100 transition-all shadow-sm border border-slate-100 flex items-center gap-2"
+            >
+              <Users size={18} className="text-emerald-500" />
+              MANAGE LOBBIES
+              <ArrowRight size={16} />
+            </Link>
+          )}
         </div>
       </div>
 
-      <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h3 className="font-black text-slate-800 text-sm uppercase tracking-tight flex items-center gap-2">
-            <PlayCircle size={16} className="text-blue-500" />
-            Lobby Maintenance
-          </h3>
-          <p className="text-xs text-slate-400 font-medium mt-1">
-            Credits are charged the moment a host presses Start on their lobby, not on a schedule. This runs automatically once a day to expire lobbies nobody started, finish events nobody wrapped up, and clean up old ones — trigger it manually if you don't want to wait.
-          </p>
-          {lobbyProcessResult && <p className="text-xs font-bold text-blue-600 mt-1">{lobbyProcessResult}</p>}
+      {LOBBIES_ENABLED && (
+        <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h3 className="font-black text-slate-800 text-sm uppercase tracking-tight flex items-center gap-2">
+              <PlayCircle size={16} className="text-blue-500" />
+              Lobby Maintenance
+            </h3>
+            <p className="text-xs text-slate-400 font-medium mt-1">
+              Credits are charged the moment a host presses Start on their lobby, not on a schedule. This runs automatically once a day to expire lobbies nobody started, finish events nobody wrapped up, and clean up old ones — trigger it manually if you don't want to wait.
+            </p>
+            {lobbyProcessResult && <p className="text-xs font-bold text-blue-600 mt-1">{lobbyProcessResult}</p>}
+          </div>
+          <button
+            onClick={handleProcessDueLobbies}
+            disabled={processingLobbies}
+            className="shrink-0 flex items-center justify-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-2xl font-black text-xs uppercase hover:bg-blue-700 transition-colors disabled:opacity-50"
+          >
+            {processingLobbies ? <Loader2 size={14} className="animate-spin" /> : <PlayCircle size={14} />}
+            {processingLobbies ? 'Processing...' : 'Run Maintenance Now'}
+          </button>
         </div>
-        <button
-          onClick={handleProcessDueLobbies}
-          disabled={processingLobbies}
-          className="shrink-0 flex items-center justify-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-2xl font-black text-xs uppercase hover:bg-blue-700 transition-colors disabled:opacity-50"
-        >
-          {processingLobbies ? <Loader2 size={14} className="animate-spin" /> : <PlayCircle size={14} />}
-          {processingLobbies ? 'Processing...' : 'Run Maintenance Now'}
-        </button>
-      </div>
+      )}
 
       {/* Tab bar */}
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-100 shadow-sm">
@@ -201,7 +206,7 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
       {activeTab === 'content' && <AdminContent />}
       {activeTab === 'needs' && <AdminNeeds />}
       {activeTab === 'courses' && <AdminCourses />}
-      {activeTab === 'scores' && <AdminScores />}
+      {activeTab === 'week' && <AdminEventWeek />}
       {activeTab === 'warnings' && <AdminWarnings />}
       {activeTab === 'event' && <AdminEventSettings />}
 
@@ -221,9 +226,8 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-100">
                     <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest">Golfer</th>
-                    <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest">Club & Course</th>
+                    <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest">Home Club</th>
                     <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest text-center">Rounds</th>
-                    <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest">Location</th>
                     <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-widest text-center">Role</th>
                   </tr>
                 </thead>
@@ -236,17 +240,10 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
                       </td>
                       <td className="px-6 py-4">
                         <div className="text-sm font-bold text-slate-800">{p.golfClub}</div>
-                        <div className="text-xs text-slate-400 font-medium">{p.course}</div>
                       </td>
                       <td className="px-6 py-4 text-center">
                         <div className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 px-2 py-1 rounded-lg text-xs font-black">
                           {p.usedRounds || 0} / {p.paidRounds || 0}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-1 text-xs font-bold text-slate-500">
-                          <MapPin size={12} className="shrink-0" />
-                          <span className="truncate max-w-[150px]">{p.location?.label || 'Not set'}</span>
                         </div>
                       </td>
                       <td className="px-6 py-4 text-center">

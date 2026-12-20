@@ -24,7 +24,7 @@ export function Footer() {
               <span className="font-black text-white uppercase tracking-tighter">Putt for Poverty</span>
             </div>
             <p className="text-sm font-medium leading-relaxed text-slate-400">
-              A charity golf tournament raising funds for free@last, supporting children and young people in
+              A charity golf week raising funds for free@last, supporting children and young people in
               Nechells, Birmingham.
             </p>
             <div className="flex items-center gap-3 pt-2">
@@ -79,7 +79,7 @@ export function Footer() {
 
         <div className="pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs font-medium text-slate-500">
           <span>© {new Date().getFullYear()} Putt for Poverty. Powered by free@last.</span>
-          <span>100% of entry fees go directly to charity.</span>
+          <span>100% of every round goes directly to charity.</span>
         </div>
       </div>
     </footer>

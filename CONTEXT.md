@@ -1,30 +1,155 @@
 # Putt for Poverty
 
-A charity golf site: players buy credits, meet up in lobbies to play a round, and compete on a live leaderboard while the charity's admins run the events.
+A charity golf site. During one Event Week, players play rounds at their own clubs, buy a credit for each round, and submit their cards; the charity's admins check every round, rank players on their best one, and publish the results when the week is over. Players never see each other's points until then.
 
 ## Language
+
+### People
+
+**Player**:
+Someone signed up to play in the Event Week.
+_Avoid_: participant (in conversation), user, golfer
+
+**Complete Profile**:
+A player's profile with everything needed to take part: name, Home Club, Club Postcode, gender, handicap index, CDH Number and Handicap Proof. A player needs one before they can buy credits or submit rounds.
+
+**CDH Number**:
+A golfer's membership number in England Golf's Central Database of Handicaps.
+_Avoid_: membership number, member ID
+
+**Handicap Proof**:
+A screenshot from the My England Golf app showing the player's name, club and handicap index.
+_Avoid_: membership proof, membership document
+
+**Verified**:
+A player whose CDH Number and Handicap Proof an admin has checked. Only verified players appear in the Published Results. A player can play and submit rounds before they are verified.
+_Avoid_: approved (for players), confirmed
+
+**Verification Rejection**:
+An admin's refusal of a player's details, with a reason the player sees and can fix by uploading again.
 
 ### Places
 
 **Home Club**:
 The golf club a player belongs to, as stated on their profile.
-_Avoid_: club (on its own), golfClub
+_Avoid_: club (on its own), golfClub, location
+
+**Club Postcode**:
+The postcode of a Home Club. It is how admins place a player on the map; a player's home address is never collected.
+_Avoid_: location, address
 
 **Course**:
-A set of holes with a par for each, where a round is actually played. One club can have several courses.
+A set of holes where a round is actually played, with a par and Stroke Index for each hole and a Slope and Course Rating for each Tee. One club can have several courses.
 _Avoid_: court, club, field
 
 **Course List**:
-The courses the charity has saved for its events, each checked or added by an admin. A course found from the map is added here once instead of being looked up again.
+The courses the charity has saved, each checked or added by an admin. A course found from the map is added here once instead of being looked up again.
 _Avoid_: course database, club list
 
 **Unchecked Course**:
-A course a player added to the Course List on the day. It can be used straight away, but an admin hasn't confirmed its pars yet.
+A course a player added to the Course List whose pars an admin hasn't confirmed yet.
 
-### Events
+**Event-Ready Course**:
+A checked 18-hole course with both Tees complete. Only rounds on one get Stableford Points.
+_Avoid_: complete course, valid course
+
+**Tee**:
+The set of tee boxes a round is played from, with its own Stroke Index, Slope, Course Rating and, where they differ, pars. In the Event Week men play off yellow and women off red.
+_Avoid_: tee box (for the set), markers
+
+**Check-in**:
+A player's one-tap record of where and when they were about to tee off, taken from their phone. It is optional evidence linked to a round.
+_Avoid_: location, ping
+
+### The Event
+
+**Event Week**:
+The one charity event the site runs: a week, set by admins, during which rounds count.
+_Avoid_: tournament, lobby, game
+
+**Grace Period**:
+The 48 hours after the Event Week ends when rounds played inside the week can still be submitted.
+
+**Credit**:
+One paid round. A player uses one each time they submit a round.
+_Avoid_: paid round, ticket, entry
+
+**Players List**:
+What players see during the Event Week: who is taking part, in no ranked order, without points.
+_Avoid_: leaderboard (during the week), standings
+
+**Ranking**:
+Every player ordered by their Best Round, with points. Only admins see it during the Event Week.
+_Avoid_: leaderboard, standings
+
+**Published Results**:
+The final Ranking of Verified players with an Approved Round, released to everyone by an admin after the Event Week.
+_Avoid_: final leaderboard, winners
+
+### Rounds
+
+**Round**:
+One 18-hole card a player submits during the Event Week: the course, Tee, date played, strokes on every hole, Card Photo and Marker.
+_Avoid_: try, attempt, game, scorecard (for the whole submission)
+
+**Marker**:
+The person who played alongside the player and signed their card.
+_Avoid_: witness, partner, attester
+
+**Card Photo**:
+A photo of the paper scorecard, signed by the Marker. Every round needs one.
+
+**Round Flag**:
+An automatic reason for an admin to look harder at a round, such as a course far from the Home Club or a missing Check-in. A flag never rejects a round on its own.
+_Avoid_: warning (that is an admin's note about a person), alert
+
+**Approved Round**:
+A round an admin has checked and accepted. Only approved rounds can be a player's Best Round.
+
+**Rejected Round**:
+A round an admin has refused, with a reason the player sees. The admin decides whether the player gets the credit back.
+
+**Best Round**:
+The player's Approved Round with the most Stableford Points; it is their result.
+
+### Scoring
+
+**Stableford Points**:
+Points for each hole, scored against the hole's par after the player's handicap strokes: 2 for a net par, one more for each stroke under, one fewer for each stroke over, never below 0. Higher is better.
+_Avoid_: score (on its own), points total
+
+**Course Handicap**:
+The strokes a player gets on one course from one Tee: handicap index × Slope ÷ 113 + (Course Rating − par).
+_Avoid_: handicap (when the course has been applied)
+
+**Playing Handicap**:
+The strokes a player actually receives in a round: their Course Handicap with the format's allowance applied, 95% in the Event Week. An admin can override the handicap index for one round.
+_Avoid_: handicap (when the allowance has been applied)
+
+**Stroke Index**:
+A hole's ranking from 1 (hardest) to 18 (easiest), which decides which holes a player's handicap strokes fall on.
+_Avoid_: SI (in the UI), hole handicap
+
+**Slope**:
+A Tee's difficulty for a higher-handicap golfer relative to a scratch golfer, as published by the club.
+_Avoid_: slope rating (on its own is fine), difficulty
+
+**Course Rating**:
+The score a scratch golfer is expected to make from a Tee, as published by the club.
+
+**Countback**:
+How a tie is broken: the better score over the last 9 holes, then the last 6, the last 3, and the last hole. Stableford Points already include the handicap; for net strokes, the matching share of the Playing Handicap is taken off each stretch.
+_Avoid_: tie-break, playoff
+
+**Net Score**:
+A score after the Playing Handicap has been taken off. The **Gross Score** is the score before.
+
+### Lobbies (switched off)
+
+Lobbies are not offered while the site runs the Event Week. The terms stay because the code does.
 
 **Lobby**:
-One scheduled event: a group of players who play a round at the same time and share one leaderboard.
+A scheduled game: a group of players who play a round at the same time and share one leaderboard.
 _Avoid_: game, match, room
 
 **Host**:
@@ -34,17 +159,11 @@ _Avoid_: owner, organiser
 **Spectator**:
 A lobby member who had no credit when the lobby started, so they can watch but not score.
 
-**Credit**:
-One paid round. Using it is what lets a player score in a lobby.
-_Avoid_: paid round, ticket
-
-### Scoring
-
 **Event Par**:
 The par for each hole that applies to everyone in a lobby unless they have a Player Course.
 
 **Player Course**:
-The course a particular player is playing in a lobby when it isn't the event's. Their par comes from it. It is chosen by the player or assigned by an admin.
+The course a particular player is playing in a lobby when it isn't the event's. Their par comes from it.
 _Avoid_: player par, own par
 
 **Score to Par**:
@@ -57,10 +176,8 @@ A short window after the host presses Finish, when players can still fill in hol
 A player whose card still has missing holes when the Card Check ends. They get no place.
 
 **Nudge**:
-A reminder to enter a score, sent to a player who has gone quiet. It is sent automatically, by the host, or prompted by a teammate's entry.
+A reminder to enter a score, sent to a player who has gone quiet.
 _Avoid_: ping, poke
-
-### Teams
 
 **Team**:
 A group of lobby members whose scores are combined into one team result.
@@ -70,20 +187,9 @@ _Avoid_: group, side, squad
 The one course every member of a team plays. A team never spans two courses.
 
 **Team Format**:
-The rule for combining a team's play into one score, e.g. Texas Scramble, Four-Ball Better Ball, Team Stableford. It is chosen when a lobby is created. A lobby with no team format is an **Individual** lobby.
+The rule for combining a team's play into one score, e.g. Texas Scramble. A lobby with no team format is an **Individual** lobby.
 _Avoid_: game mode, team type
 
 **Texas Scramble**:
 A team format for 2-4 players. Everyone plays from the team's best shot each time, and the team records one score per hole.
 _Avoid_: scramble (on its own), shamble
-
-**Playing Handicap**:
-The strokes a team receives in one event: its members' profile handicaps with the official World Handicap System allowance for the team format applied, halved for 9 holes. Each profile handicap is used as the player's course handicap, and an admin can override it for one event.
-_Avoid_: handicap (when the allowance has been applied)
-
-**Countback**:
-How a tie for a final place is broken: the better score over the last 9 holes, then the last 6, the last 3, and the last hole. For net results, the matching share of the playing handicap is taken off each stretch.
-_Avoid_: tie-break, playoff
-
-**Net Score**:
-A score after the playing handicap has been taken off. The **Gross Score** is the score before. Team lobbies are won on net.

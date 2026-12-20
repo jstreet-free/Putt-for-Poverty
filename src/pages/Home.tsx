@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { Calendar, Heart, Award, ShieldCheck, Globe, Trophy, ArrowRight, Layout } from 'lucide-react';
+import { Calendar, Heart, ShieldCheck, Trophy, ArrowRight, Layout, UserCheck, CreditCard, Camera } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
@@ -67,7 +67,7 @@ export function Home({ participant }: { participant: any }) {
               <span className="text-emerald-400 italic">POVERTY</span>
             </h1>
             <p className="text-xl md:text-2xl text-emerald-100 max-w-2xl font-medium leading-relaxed">
-              Join golfers worldwide for a 2-day tournament supporting <span className="text-white font-bold underline decoration-emerald-400">free@last</span> children's charity.
+              Play 18 holes at any course during one charity week, supporting <span className="text-white font-bold underline decoration-emerald-400">free@last</span> children's charity.
             </p>
           </motion.div>
           
@@ -78,11 +78,11 @@ export function Home({ participant }: { participant: any }) {
             className="flex flex-wrap gap-4"
           >
             <Link to="/register" className="bg-white text-emerald-900 px-8 py-4 rounded-full font-black text-lg hover:bg-emerald-50 transition-all flex items-center gap-2 shadow-xl hover:-translate-y-1">
-              {participant ? 'VIEW PROFILE' : 'JOIN THE EVENT £20'}
+              {participant ? 'VIEW PROFILE' : 'JOIN THE EVENT'}
               <ArrowRight size={20} />
             </Link>
-            <Link to="/leaderboard" className="bg-emerald-950/40 backdrop-blur-md border border-emerald-400/30 text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-emerald-800/40 transition-all">
-              LEADERBOARD
+            <Link to="/players" className="bg-emerald-950/40 backdrop-blur-md border border-emerald-400/30 text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-emerald-800/40 transition-all">
+              PLAYERS
             </Link>
           </motion.div>
         </div>
@@ -92,9 +92,9 @@ export function Home({ participant }: { participant: any }) {
       <section className="max-w-7xl mx-auto px-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           {[
-            { icon: Trophy, title: 'Scoring System', desc: 'Internationally recognized scoring based on your handicap and course difficulty.' },
-            { icon: Award, title: 'Top 3 Prizes', desc: 'Exclusive trophies and prizes for our top performers across the 48-hour window.' },
-            { icon: ShieldCheck, title: 'Honesty Policy', desc: 'Open to registered club members with an official handicap. Integrity is our driver.' }
+            { icon: Trophy, title: 'Net Stableford', desc: 'Scored off a handicap worked out for the course you play, so every standard competes fairly. Your best round counts.' },
+            { icon: Calendar, title: 'One Week, Any Course', desc: 'Play whenever suits you during the Event Week, at your club or anywhere else. Every £20 round is a donation.' },
+            { icon: ShieldCheck, title: 'Checked by Hand', desc: 'Open to England Golf members. Every card is signed by a marker and checked by an organiser.' }
           ].map((item, i) => (
             <motion.div 
               key={i}
@@ -108,6 +108,34 @@ export function Home({ participant }: { participant: any }) {
               <p className="text-slate-600 leading-relaxed font-medium">{item.desc}</p>
             </motion.div>
           ))}
+        </div>
+      </section>
+
+      {/* How to take part */}
+      <section className="max-w-5xl mx-auto px-4 space-y-10">
+        <div className="text-center space-y-2">
+          <h2 className="text-4xl font-black text-slate-800 tracking-tight">How to take part</h2>
+          <p className="text-slate-500 font-medium">It's about the charity first. The golf is the fun part.</p>
+        </div>
+        <ol className="grid grid-cols-1 md:grid-cols-4 gap-6">
+          {[
+            { icon: UserCheck, title: 'Sign up', desc: 'Add your Home Club, handicap, CDH number and a My England Golf screenshot. We verify your membership.' },
+            { icon: CreditCard, title: 'Buy a round', desc: '£20 a round, all of it to free@last. Play as many rounds as you like.' },
+            { icon: Camera, title: 'Play and submit', desc: 'Play 18 holes with a marker during the week, then send us a photo of your signed card.' },
+            { icon: Trophy, title: 'Results', desc: 'Your best round counts. We publish the results after the week.' },
+          ].map((step, i) => (
+            <li key={step.title} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-3">
+              <div className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-full bg-emerald-600 text-white font-black flex items-center justify-center text-sm">{i + 1}</span>
+                <step.icon size={22} className="text-emerald-600" />
+              </div>
+              <h3 className="text-lg font-black text-slate-800">{step.title}</h3>
+              <p className="text-sm text-slate-600 font-medium leading-relaxed">{step.desc}</p>
+            </li>
+          ))}
+        </ol>
+        <div className="text-center">
+          <Link to="/rules" className="text-emerald-700 font-black hover:underline inline-flex items-center gap-1">Read the full rules <ArrowRight size={16} /></Link>
         </div>
       </section>
 
@@ -125,7 +153,7 @@ export function Home({ participant }: { participant: any }) {
                 <span className="text-white font-bold">free@last</span> is dedicated to improving the lives of children and young people in Nechells, Birmingham.
               </p>
               <p>
-                From youth clubs and safe spaces to educational support and adventure trips, every penny of your £20 entry fee goes directly to providing hope and opportunity where it is needed most.
+                From youth clubs and safe spaces to educational support and adventure trips, every penny of every £20 round goes directly to providing hope and opportunity where it is needed most.
               </p>
             </div>
             <div className="flex gap-8 border-t border-slate-800 pt-8">
@@ -212,7 +240,7 @@ export function Home({ participant }: { participant: any }) {
           Ready to play for a purpose?
         </h2>
         <p className="text-xl text-emerald-50 max-w-xl mx-auto font-medium">
-          Whether you are at your local club or travelling, your round matters. Register today.
+          Whether you play at your own club or somewhere new, your round matters. Register today.
         </p>
         <div className="pt-4 flex flex-col items-center gap-4">
           <Link to="/register" className="bg-white text-emerald-900 px-12 py-5 rounded-xl font-black text-xl hover:bg-emerald-50 transition-all shadow-lg hover:shadow-xl inline-flex items-center gap-2">

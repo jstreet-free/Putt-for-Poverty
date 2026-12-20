@@ -1,5 +1,11 @@
 # Lobbies
 
+> **Switched off** while the site runs the Event Week (see
+> [PLAN-event-week.md](PLAN-event-week.md)). The code is kept; to bring lobbies
+> back, set `LOBBIES_ENABLED` in `src/lib/features.ts` and the deployment
+> environment, and restore the `/api/lobby-maintenance` cron in `vercel.json`:
+> `{ "path": "/api/lobby-maintenance", "schedule": "0 3 * * *" }`.
+
 Scheduled meetups where a small group of paid-up players compete over a
 round, see each other's live position during it, and get a permanent
 scorecard afterwards. This doc covers the lifecycle, the data model, the

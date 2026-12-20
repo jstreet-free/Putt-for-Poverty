@@ -1,6 +1,8 @@
 import { db } from './admin.js';
 import { HttpError } from './http.js';
 import { validatePars } from './scoring.js';
+import { isValidPostcode, normalisePostcode } from './profile.js';
+import { CourseTees, TEE_KEYS, validateTee } from './tees.js';
 
 // The Course List (courses/{id}): every par a lobby or player plays to comes
 // from one of these. See CONTEXT.md (Course, Course List, Unchecked Course).
@@ -10,9 +12,11 @@ import { validatePars } from './scoring.js';
 export interface CourseDoc {
   name: string;
   holes: 9 | 18;
-  pars: number[];        // one per hole, always complete
+  pars: number[];        // one per hole, always complete; the men's (yellow tee) pars
   checked: boolean;      // an admin has confirmed the pars
   source: 'map' | 'typed';
+  postcode?: string;
+  tees?: CourseTees;     // stroke index, slope and course rating per Tee (tees.ts)
   lat?: number;
   lng?: number;
   addedBy: string;
@@ -47,9 +51,21 @@ export async function loadCourse(courseId: unknown): Promise<{ ref: CourseRef; c
   return { ref: { id: snap.id, name: course.name }, course };
 }
 
+export interface NewCourse {
+  name: string;
+  holes: 9 | 18;
+  pars: number[];
+  postcode?: string;
+  tees?: CourseTees;
+  lat?: number;
+  lng?: number;
+  mapId?: string;
+}
+
 // A new course as sent by a player or admin: a name, 9 or 18 holes, and a
-// par for every hole. Where it came from on the map is optional.
-export function parseNewCourse(body: any): { name: string; holes: 9 | 18; pars: number[]; lat?: number; lng?: number; mapId?: string } {
+// par for every hole. Where it came from on the map, its postcode and its
+// Tees (copied from the scorecard) are optional.
+export function parseNewCourse(body: any): NewCourse {
   const name = typeof body?.name === 'string' ? body.name.trim() : '';
   if (name.length < 3 || name.length > 120) throw new HttpError(400, 'Course name must be 3-120 characters.');
   const holes = body?.holes;
@@ -59,5 +75,36 @@ export function parseNewCourse(body: any): { name: string; holes: 9 | 18; pars: 
   const lat = Number(body?.lat), lng = Number(body?.lng);
   const hasPoint = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
   const mapId = typeof body?.mapId === 'string' && /^osm-[a-z]+-\d+(-[a-z0-9-]+)?$/.test(body.mapId) ? body.mapId : undefined;
-  return { name, holes, pars: body.pars, ...(hasPoint ? { lat, lng } : {}), ...(mapId ? { mapId } : {}) };
+
+  let postcode: string | undefined;
+  if (body?.postcode !== undefined && body.postcode !== '') {
+    if (!isValidPostcode(body.postcode)) throw new HttpError(400, 'That postcode does not look right.');
+    postcode = normalisePostcode(body.postcode);
+  }
+
+  let tees: CourseTees | undefined;
+  if (body?.tees !== undefined) {
+    if (!body.tees || typeof body.tees !== 'object') throw new HttpError(400, 'Tees must be an object.');
+    tees = {};
+    for (const key of TEE_KEYS) {
+      const tee = body.tees[key];
+      if (tee === undefined) continue;
+      const teeError = validateTee(tee, { holes, pars: body.pars });
+      if (teeError) throw new HttpError(400, teeError);
+      tees[key] = {
+        ...(tee.pars !== undefined ? { pars: tee.pars } : {}),
+        strokeIndex: tee.strokeIndex,
+        slope: tee.slope,
+        courseRating: tee.courseRating,
+      };
+    }
+  }
+
+  return {
+    name, holes, pars: body.pars,
+    ...(postcode ? { postcode } : {}),
+    ...(tees && Object.keys(tees).length ? { tees } : {}),
+    ...(hasPoint ? { lat, lng } : {}),
+    ...(mapId ? { mapId } : {}),
+  };
 }
