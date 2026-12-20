@@ -13,6 +13,7 @@ import verifyPaymentHandler from './api/verify-payment';
 import lobbyMaintenanceHandler from './api/lobby-maintenance';
 import lobbyHandler from './api/lobby';
 import coursesHandler from './api/courses';
+import roundsHandler from './api/rounds';
 import lobbyNotificationsHandler from './api/lobby-notifications';
 
 async function startServer() {
@@ -32,6 +33,7 @@ async function startServer() {
   app.all("/api/lobby-maintenance", (req, res) => lobbyMaintenanceHandler(req, res));
   app.post("/api/lobby", (req, res) => lobbyHandler(req, res));
   app.post("/api/courses", (req, res) => coursesHandler(req, res));
+  app.post("/api/rounds", (req, res) => roundsHandler(req, res));
   app.all("/api/lobby-notifications", (req, res) => lobbyNotificationsHandler(req, res));
 
   // Vite middleware for development

@@ -44,7 +44,7 @@ export function PublicNeeds() {
           </div>
           <h2 className="text-3xl font-black text-slate-800 uppercase tracking-tighter">Current Needs</h2>
           <p className="text-slate-500 font-medium max-w-xl mx-auto">
-            free@last relies on volunteers and support beyond the tournament itself. Here's what's needed right now.
+            free@last relies on volunteers and support beyond the golf itself. Here's what's needed right now.
           </p>
         </div>
 

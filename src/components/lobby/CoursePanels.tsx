@@ -7,6 +7,8 @@ import {
 } from '../../lib/courses';
 import { setCourseForEveryone, setEventCourse, setPlayerCourse } from '../../lib/lobbyService';
 import { ParEditor } from './ParEditor';
+import { geocodePostcode } from '../../lib/geocode';
+import { isValidPostcode } from '../../lib/profile';
 import {
   AlertTriangle, CheckCircle, ChevronDown, ChevronUp, Loader2, LocateFixed, MapPin, Plus, Search, ShieldCheck, Users, X,
 } from 'lucide-react';
@@ -54,11 +56,14 @@ function CourseRow({ course, holes, selected, distance, onPick }: {
   );
 }
 
-// Choose a course from the Course List, or add one that isn't there.
-export function CoursePicker({ holes, selectedId, onPick }: {
+// Choose a course from the Course List, or add one that isn't there. In
+// eventWeek mode only 18-hole courses are offered, and a course added needs
+// its club's postcode (it may be added from home, after the round).
+export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
   holes: 9 | 18;
   selectedId: string | null;
   onPick: (course: Course) => void;
+  eventWeek?: boolean;
 }) {
   const { courses, loading } = useCourses();
   const [query, setQuery] = useState('');
@@ -76,16 +81,17 @@ export function CoursePicker({ holes, selectedId, onPick }: {
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     const rows = courses
-      .filter((c) => !q || c.name.toLowerCase().includes(q))
+      .filter((c) => (!eventWeek || c.holes === 18) && (!q || c.name.toLowerCase().includes(q)))
       .map((c) => ({ course: c, distance: here && c.lat !== undefined && c.lng !== undefined ? distanceM(here, { lat: c.lat, lng: c.lng }) : undefined }));
     if (here) rows.sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
     return rows.slice(0, 6);
-  }, [courses, query, here]);
+  }, [courses, query, here, eventWeek]);
 
   if (adding) {
     return (
       <AddCourseForm
         defaultHoles={holes}
+        eventWeek={eventWeek}
         onCancel={() => setAdding(false)}
         onAdded={(course) => { setAdding(false); onPick(course); }}
       />
@@ -138,17 +144,19 @@ export function CoursePicker({ holes, selectedId, onPick }: {
 // Adds a course to the list: found on the map (its par filled in where the
 // map has it) or typed in. From a player it's an Unchecked Course, usable
 // straight away.
-export function AddCourseForm({ defaultHoles, onCancel, onAdded }: {
+export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = false }: {
   defaultHoles: 9 | 18;
   onCancel: () => void;
   onAdded: (course: Course) => void;
+  eventWeek?: boolean;
 }) {
   const { byId } = useCourses();
   const [mapStatus, setMapStatus] = useState<'idle' | 'working' | 'done' | 'error'>('idle');
   const [mapCourses, setMapCourses] = useState<MapCourse[]>([]);
   const [mapError, setMapError] = useState<string | null>(null);
   const [name, setName] = useState('');
-  const [holes, setHoles] = useState<9 | 18>(defaultHoles);
+  const [holes, setHoles] = useState<9 | 18>(eventWeek ? 18 : defaultHoles);
+  const [postcode, setPostcode] = useState('');
   const [pars, setPars] = useState<number[]>(() => Array.from({ length: 18 }, () => DEFAULT_PAR));
   const [fromMap, setFromMap] = useState<{ mapId: string; lat?: number; lng?: number; known: number } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -180,7 +188,7 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded }: {
   const useMapCourse = (c: MapCourse) => {
     const shape = mapCourseShape(c.holePars);
     setName(c.name);
-    setHoles(shape.holes);
+    setHoles(eventWeek ? 18 : shape.holes);
     setPars(Array.from({ length: 18 }, (_, i) => shape.pars[i] ?? DEFAULT_PAR));
     setFromMap({ mapId: c.id, lat: c.lat, lng: c.lng, known: shape.known });
   };
@@ -189,12 +197,20 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded }: {
     setSaving(true);
     setError(null);
     try {
-      let point = fromMap ? { lat: fromMap.lat, lng: fromMap.lng } : {};
+      let point: { lat?: number; lng?: number } = fromMap ? { lat: fromMap.lat, lng: fromMap.lng } : {};
       if (!fromMap) {
-        // A typed course is placed where the player is, so "Near me" finds it.
-        point = await getCurrentPosition().catch(() => ({}));
+        // A typed course is placed by its postcode in the Event Week (the
+        // player may be at home); otherwise where the player is, so "Near
+        // me" finds it.
+        point = eventWeek
+          ? (await geocodePostcode(postcode)) ?? {}
+          : await getCurrentPosition().catch(() => ({}));
       }
-      const { id } = await addCourse({ name: name.trim(), holes, pars: pars.slice(0, holes), ...point, ...(fromMap ? { mapId: fromMap.mapId } : {}) });
+      const { id } = await addCourse({
+        name: name.trim(), holes, pars: pars.slice(0, holes), ...point,
+        ...(fromMap ? { mapId: fromMap.mapId } : {}),
+        ...(postcode.trim() ? { postcode: postcode.trim() } : {}),
+      });
       setPendingId(id);
     } catch (err) {
       setError((err as Error).message);
@@ -251,14 +267,27 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded }: {
           className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl p-2.5 text-sm font-bold text-slate-800 focus:border-emerald-400 outline-none"
         />
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        {([9, 18] as const).map((h) => (
-          <button key={h} type="button" onClick={() => setHoles(h)}
-            className={`p-2 rounded-xl font-black text-xs border-2 ${holes === h ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-50 border-slate-100 text-slate-600'}`}>
-            {h} holes
-          </button>
-        ))}
-      </div>
+      {eventWeek ? (
+        <div className="space-y-1">
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">Club postcode</label>
+          <input
+            value={postcode}
+            onChange={(e) => setPostcode(e.target.value)}
+            maxLength={12}
+            placeholder="e.g. B76 9PR"
+            className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl p-2.5 text-sm font-bold text-slate-800 focus:border-emerald-400 outline-none uppercase"
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          {([9, 18] as const).map((h) => (
+            <button key={h} type="button" onClick={() => setHoles(h)}
+              className={`p-2 rounded-xl font-black text-xs border-2 ${holes === h ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-50 border-slate-100 text-slate-600'}`}>
+              {h} holes
+            </button>
+          ))}
+        </div>
+      )}
       {fromMap && fromMap.known < holes && (
         <p className="text-xs font-bold text-amber-700">The map has the par for {fromMap.known} of {holes} holes. Set the others from the scorecard before adding.</p>
       )}
@@ -267,13 +296,17 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded }: {
       <button
         type="button"
         onClick={save}
-        disabled={saving || name.trim().length < 3}
+        disabled={saving || name.trim().length < 3 || (eventWeek && !isValidPostcode(postcode))}
         className="w-full flex items-center justify-center gap-2 bg-slate-900 text-white p-3 rounded-xl font-black text-xs uppercase hover:bg-slate-800 disabled:opacity-40"
       >
         {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
         {saving ? 'Adding...' : `Add course (par ${sumPars(pars.slice(0, holes))})`}
       </button>
-      <p className="text-[10px] text-slate-400 font-medium">You can use it straight away. An admin checks the par afterwards.</p>
+      <p className="text-[10px] text-slate-400 font-medium">
+        {eventWeek
+          ? "Copy the men's pars from your scorecard. You can submit your round straight away; it gets points once an admin has checked the course."
+          : 'You can use it straight away. An admin checks the par afterwards.'}
+      </p>
     </div>
   );
 }

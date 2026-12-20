@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import { verifyCaller } from './_lib/auth.js';
-import './_lib/firebaseAdmin.js'; // ensures the admin app is initialized before verifyCaller() uses it
+import { db } from './_lib/firebaseAdmin.js'; // also initializes the admin app before verifyCaller() uses it
+import { isCompleteProfile } from './_lib/profile.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
@@ -26,6 +27,13 @@ export default async function handler(req: any, res: any) {
   try {
     const userId = caller.uid;
     const userEmail = caller.email;
+
+    // Only players with a Complete Profile can buy rounds; verification can
+    // come later (see CONTEXT.md).
+    const userSnap = await db.collection('users').doc(userId).get();
+    if (!isCompleteProfile(userSnap.data())) {
+      return res.status(400).json({ error: 'Complete and save your profile before buying a round.' });
+    }
 
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ["card"],

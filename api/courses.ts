@@ -8,7 +8,8 @@ import { HttpError, sendError } from './_lib/http.js';
 //
 //   'near'  { lat, lng }  golf courses on the map around a point, to pick one
 //                         to add. The only place the app asks the map.
-//   'add'   { name, holes, pars, lat?, lng?, mapId? }  adds a course. From a
+//   'add'   { name, holes, pars, postcode?, tees?, lat?, lng?, mapId? }
+//                         adds a course. From a
 //                         player it is an Unchecked Course, usable at once;
 //                         from an admin it is checked. A map course already
 //                         in the list is returned rather than added twice.
@@ -56,6 +57,8 @@ export default async function handler(req: any, res: any) {
           pars: input.pars,
           checked: admin,
           source: input.mapId ? 'map' : 'typed',
+          ...(input.postcode ? { postcode: input.postcode } : {}),
+          ...(input.tees ? { tees: input.tees } : {}),
           ...(input.lat !== undefined ? { lat: input.lat, lng: input.lng } : {}),
           addedBy: caller.uid,
           addedByName,

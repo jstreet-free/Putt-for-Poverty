@@ -1,4 +1,6 @@
 import type { LobbyFormat, TeamStandingRow } from './lib/teamScoring';
+import type { Gender, Verification } from './lib/profile';
+import type { CourseTees, TeeKey } from './lib/tees';
 
 export interface Participant {
   id: string;
@@ -11,13 +13,7 @@ export interface Participant {
   handicap: number;
   paidRounds: number;
   usedRounds: number;
-  score?: number;
   avatarUrl?: string;
-  location?: {
-    lat: number;
-    lng: number;
-    label: string;
-  };
   updatedAt: string;
 }
 
@@ -50,14 +46,20 @@ export interface AppUser {
   emailLower?: string;
   role?: 'user' | 'admin';
   status?: 'active' | 'suspended';
-  golfClub?: string;
+  golfClub?: string;            // the Home Club
+  clubPostcode?: string;
+  clubLat?: number;             // from the postcode, for the admin map
+  clubLng?: number;
+  gender?: Gender;
+  cdhNumber?: string;
   course?: string;
-  handicap?: number;
+  handicap?: number;            // handicap index
   createdAt?: string;
   updatedAt?: string;
-  location?: { label?: string; lat?: number; lng?: number };
-  membershipProofUrl?: string;
+  membershipProofUrl?: string;  // the Handicap Proof
   membershipProofFileName?: string;
+  verification?: Verification;
+  pendingPaidRounds?: number;
   avatarUrl?: string;
   [key: string]: any;
 }
@@ -133,9 +135,11 @@ export interface Course {
   id: string;
   name: string;
   holes: 9 | 18;
-  pars: number[];   // one per hole, always complete
+  pars: number[];   // one per hole, always complete; the men's (yellow tee) pars
   checked: boolean; // an admin has confirmed the pars; false = Unchecked Course
   source: 'map' | 'typed';
+  postcode?: string;
+  tees?: CourseTees; // stroke index, slope and course rating per Tee (lib/tees.ts)
   lat?: number;
   lng?: number;
   addedBy: string;
@@ -165,6 +169,7 @@ export interface Lobby {
   club?: CourseRef | null;   // pre-Course-List name for `course`, on old lobbies
   status: LobbyStatus;
   format?: LobbyFormat; // missing = 'individual' (every lobby before team golf)
+  cardCheckEndsAt?: any; // set when the host presses Finish and some cards have gaps: results lock then
   startedAt?: any;
   finishedAt?: any;
   expiresAt: any; // when it should be expired/finished if nobody acts
@@ -190,6 +195,7 @@ export interface LobbyMember {
   teamId?: string | null;         // team events: the player's team
   handicap?: number;              // snapshot taken at Start (override, else profile)
   handicapOverride?: number;      // an admin's figure for this event only
+  alertsOn?: boolean;             // pushes can reach them (the host's bell); missing = not known yet
 }
 
 // A side in a team event. Created and changed only through POST /api/lobby.
@@ -273,10 +279,66 @@ export interface LobbyLocation {
   updatedAt: any;
 }
 
+// An Event Week Round (CONTEXT.md), as /api/rounds writes it. Points are
+// never stored: lib/eventScoring.ts works them out from this and the course.
+export type RoundStatus = 'submitted' | 'approved' | 'rejected';
+
+export interface Round {
+  id: string;
+  userId: string;
+  playerName: string;
+  courseId: string;
+  courseName: string;
+  tee: TeeKey;
+  datePlayed: string;              // YYYY-MM-DD
+  strokes: (number | null)[];      // 18 holes; null = picked up
+  cardPhotoUrl: string;
+  markerName: string;
+  markerCdh?: string;
+  igolfScreenshotUrl?: string;
+  checkIn?: { id: string; lat: number; lng: number; at: string };
+  handicapIndex: number;           // snapshot when submitted
+  handicapOverride?: number;       // an admin's figure for this round
+  status: RoundStatus;
+  rejection?: { reason: string; creditReturned: boolean };
+  submittedAt: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+export interface CheckIn {
+  id: string;
+  userId: string;
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  at: string;                      // ISO, from the server's clock
+  roundId?: string;                // set once a round uses it
+}
+
+// The Published Results (CONTEXT.md): the final Ranking of Verified players
+// with an Approved Round, written once by the server when an admin
+// publishes. The only place anyone but admins sees points.
+export interface PublishedResultRow {
+  position: number;
+  countback: boolean;      // the place was decided on countback
+  userId: string;
+  name: string;
+  golfClub: string;
+  avatarUrl?: string;
+  points: number;          // Best Round, Stableford
+}
+
+export interface PublishedResults {
+  publishedAt: string;
+  rows: PublishedResultRow[];
+}
+
 export interface EventSettings {
   dateLabel: string; 
   startDate?: string;
   endDate?: string; 
+  resultsPublishedAt?: string;  // set by /api/rounds when an admin publishes
   updatedAt?: string;
   updatedBy?: string;
 }

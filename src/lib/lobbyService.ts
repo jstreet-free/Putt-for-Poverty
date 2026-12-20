@@ -5,7 +5,9 @@ import {
 } from 'firebase/firestore';
 import { Lobby, LobbyLocation, LobbyMember, Scorecard, Team, TeamCard } from '../types';
 import type { LobbyFormat } from './teamScoring';
-import { apiAddLobbyMember, apiCreateLobby, apiDeleteLobby, apiFinishLobby, apiJoinLobby, apiNotifyLobby, apiSetCourse, apiStartLobby, apiTeamAssign, apiTeamCreate } from './lobbyApi';
+import { apiAddLobbyMember, apiCreateLobby, apiDeleteLobby, apiFinishLobby, apiJoinLobby, apiNotifyLobby, apiSetCourse, apiStartLobby, apiTeamAssign, apiTeamCreate, FinishResult } from './lobbyApi';
+export { apiNudge as nudge, apiSyncAlerts as syncAlerts } from './lobbyApi';
+export type { FinishResult, NudgeResult } from './lobbyApi';
 export { apiTeamAssign as assignTeam, apiTeamRename as renameTeam, apiTeamDelete as deleteTeam, apiTeamBalance as balanceTeams, apiSetHandicap as setEventHandicap } from './lobbyApi';
 
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
@@ -91,8 +93,8 @@ export async function startLobby(lobbyId: string): Promise<{ charged: number; sk
   return apiStartLobby(lobbyId);
 }
 
-export async function finishLobby(lobbyId: string): Promise<{ standingsCount: number }> {
-  return apiFinishLobby(lobbyId);
+export async function finishLobby(lobbyId: string, lock = false): Promise<FinishResult> {
+  return apiFinishLobby(lobbyId, lock);
 }
 
 export async function deleteLobby(lobbyId: string): Promise<void> {

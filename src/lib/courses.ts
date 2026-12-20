@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { collection, deleteDoc, doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, deleteField, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { Course, CourseRef, Lobby, LobbyMember } from '../types';
+import type { CourseTees } from './tees';
 
 export { AT_COURSE_M, distanceM, formatDistance, mapCourseShape, parsForLobby } from './courseMath';
 
@@ -72,16 +73,24 @@ export async function findMapCoursesNear(lat: number, lng: number): Promise<MapC
   return (await post<{ courses: MapCourse[] }>({ action: 'near', lat, lng })).courses;
 }
 
-export function addCourse(input: { name: string; holes: 9 | 18; pars: number[]; lat?: number; lng?: number; mapId?: string }) {
+export function addCourse(input: {
+  name: string; holes: 9 | 18; pars: number[];
+  postcode?: string; tees?: CourseTees; lat?: number; lng?: number; mapId?: string;
+}) {
   return post<{ id: string; alreadyListed: boolean }>({ action: 'add', ...input });
 }
 
-// Admin only (the rules refuse anyone else).
-export function updateCourse(id: string, changes: Partial<Pick<Course, 'name' | 'holes' | 'pars' | 'checked'>>) {
+type EditableCourse = Pick<Course, 'name' | 'holes' | 'pars' | 'checked' | 'postcode' | 'tees' | 'lat' | 'lng'>;
+
+// Admin only (the rules refuse anyone else). A field given as null is removed.
+export function updateCourse(id: string, changes: { [K in keyof EditableCourse]?: EditableCourse[K] | null }) {
   const checkedFields = changes.checked
     ? { checkedBy: auth.currentUser?.uid ?? '', checkedAt: new Date().toISOString() }
     : {};
-  return updateDoc(doc(db, 'courses', id), { ...changes, ...checkedFields });
+  const fields = Object.fromEntries(
+    Object.entries(changes).map(([key, value]) => [key, value === null ? deleteField() : value]),
+  );
+  return updateDoc(doc(db, 'courses', id), { ...fields, ...checkedFields });
 }
 
 export function deleteCourse(id: string) {

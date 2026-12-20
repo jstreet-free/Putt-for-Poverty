@@ -36,6 +36,20 @@ service cloud.firestore {
              data.handicap is number;
     }
 
+    // Profile fields a player writes themselves; src/lib/profile.ts checks
+    // them properly, these are the limits nothing should get past.
+    function validProfileFields(d) {
+      return (!('gender' in d) || d.gender in ['male', 'female']) &&
+             (!('cdhNumber' in d) || (d.cdhNumber is string && d.cdhNumber.size() <= 20)) &&
+             (!('clubPostcode' in d) || (d.clubPostcode is string && d.clubPostcode.size() <= 12));
+    }
+    // Only an admin verifies or rejects a player. A player may only put
+    // themselves back in the queue ({status: 'pending'}), and must do so when
+    // they change anything an admin checked (VERIFIED_FIELDS in profile.ts).
+    function pendingVerification() {
+      return incoming().get('verification', {'status': 'pending'}) == {'status': 'pending'};
+    }
+
     // --- Collections ---
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdmin();
@@ -46,11 +60,17 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                     incoming().get('role', 'user') == 'user' &&
                     incoming().get('status', 'active') == 'active' &&
-                    !incoming().keys().hasAny(['pendingPaidRounds', 'processedSessions']);
+                    !incoming().keys().hasAny(['pendingPaidRounds', 'processedSessions']) &&
+                    validProfileFields(incoming()) &&
+                    pendingVerification();
 
       allow update: if isAdmin() ||
                     (isOwner(userId) &&
-                     !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'pendingPaidRounds', 'processedSessions']));
+                     !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status', 'pendingPaidRounds', 'processedSessions']) &&
+                     validProfileFields(incoming()) &&
+                     (!incoming().diff(existing()).affectedKeys().hasAny(['verification']) || pendingVerification()) &&
+                     (!incoming().diff(existing()).affectedKeys().hasAny(['name', 'golfClub', 'clubPostcode', 'cdhNumber', 'membershipProofUrl']) ||
+                      pendingVerification()));
     
       allow delete: if isAdmin();
 
@@ -87,10 +107,14 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if true;
 
-      // Participant records are publicly listed (leaderboard, lobby rosters),
-      // so they hold public fields only. Email, home location and membership
+      // Participant records are publicly listed (Players List, lobby
+      // rosters), so they hold public fields only. Email, club postcode and
       // proof live on users/{uid}, which only the owner and admins can read.
-      allow create: if isAdmin() ||
+      // Points never go on one, not even from an admin: they stay private
+      // until the results are published. (An old record may still carry a
+      // score until scripts/remove-participant-scores.ts runs; it can be
+      // left alone or removed, never added or changed.)
+      allow create: if (!('score' in incoming()) && isAdmin()) ||
                      (isOwner(userId) &&
                      isValidId(userId) &&
                      isValidParticipant(incoming()) &&
@@ -100,7 +124,9 @@ service cloud.firestore {
                      incoming().get('usedRounds', 0) == 0 &&
                      incoming().get('role', 'user') == 'user');
 
-      allow update: if isAdmin() || (isOwner(userId) &&
+      allow update: if (isAdmin() &&
+                       (!('score' in incoming()) || !incoming().diff(existing()).affectedKeys().hasAny(['score']))) ||
+                    (isOwner(userId) &&
                      isValidParticipant(incoming()) &&
                      incoming().diff(existing()).affectedKeys().hasOnly([
                        'updatedAt', 'name', 'golfClub', 'course', 'handicap', 'avatarUrl'
@@ -121,11 +147,17 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Old score records from before the Event Week. Points stay private,
+    // so only admins can read them (the catch-all rule above).
     match /scores/{scoreId} {
-      allow read: if true;
-      // Scores are entered and moderated by admins only (Admin > Score
-      // Moderation). Players score through lobbies, which the server checks.
       allow write: if isAdmin();
+    }
+
+    // The Published Results: written by the server when an admin publishes
+    // (Phase 6), readable by everyone. Until then the doc doesn't exist.
+    match /publishedResults/{eventId} {
+      allow read: if true;
+      allow write: if false;
     }
 
     // --- Analytics (Daily App Usage tab) ---
@@ -169,6 +201,22 @@ service cloud.firestore {
     // Public: anyone can see the courses and their pars. Players add courses
     // through POST /api/courses (unchecked until an admin checks them); only
     // admins edit, check or delete them here.
+    // A Tee's shape (src/lib/tees.ts validates every value before saving).
+    function validTee(t, holes) {
+      return t is map &&
+             t.keys().hasOnly(['pars', 'strokeIndex', 'slope', 'courseRating']) &&
+             t.strokeIndex is list && t.strokeIndex.size() == holes &&
+             t.slope is int && t.slope >= 55 && t.slope <= 155 &&
+             t.courseRating is number &&
+             (!('pars' in t) || (t.pars is list && t.pars.size() == holes));
+    }
+    function validTees(d) {
+      return !('tees' in d) ||
+             (d.tees is map && d.tees.keys().hasOnly(['men', 'women']) &&
+              (!('men' in d.tees) || validTee(d.tees.men, d.holes)) &&
+              (!('women' in d.tees) || validTee(d.tees.women, d.holes)));
+    }
+
     match /courses/{courseId} {
       allow read: if true;
       allow create: if false;
@@ -176,8 +224,39 @@ service cloud.firestore {
                     incoming().name is string && incoming().name.size() >= 3 && incoming().name.size() <= 120 &&
                     incoming().holes in [9, 18] &&
                     incoming().pars is list && incoming().pars.size() == incoming().holes &&
-                    incoming().checked is bool;
+                    incoming().checked is bool &&
+                    (!('postcode' in incoming()) || (incoming().postcode is string && incoming().postcode.size() <= 12)) &&
+                    validTees(incoming());
       allow delete: if isAdmin();
+    }
+
+    // --- Event Week rounds ---
+    // Written only by /api/rounds (credits are taken in the same
+    // transaction). A player reads their own; nobody else but admins, so no
+    // one sees anyone else's card or points.
+    match /rounds/{roundId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // A player's "I'm teeing off" Check-in: where their phone was, stamped
+    // with the server's clock. /api/rounds links one to a round (roundId);
+    // after that it can't change.
+    match /checkIns/{checkInId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                    incoming().keys().hasOnly(['userId', 'lat', 'lng', 'accuracy', 'at']) &&
+                    incoming().userId == request.auth.uid &&
+                    incoming().lat is number && incoming().lat >= -90 && incoming().lat <= 90 &&
+                    incoming().lng is number && incoming().lng >= -180 && incoming().lng <= 180 &&
+                    (!('accuracy' in incoming()) || incoming().accuracy is number) &&
+                    incoming().at == request.time;
+      allow update, delete: if false;
+    }
+
+    // Admins' private notes about a player (Event Week player panel).
+    match /adminNotes/{userId} {
+      allow read, write: if isAdmin();
     }
 
     // --- Push notifications ---

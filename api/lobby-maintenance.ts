@@ -1,6 +1,7 @@
 import { verifyCaller } from './_lib/auth.js';
 import { db, isAdminCaller, Timestamp } from './_lib/admin.js';
 import { finishLobby } from './_lib/lobbyActions/finish-lobby.js';
+import { lobbiesEnabled } from './_lib/features.js';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -18,6 +19,9 @@ async function isAuthorized(req: any): Promise<boolean> {
 }
 
 export default async function handler(req: any, res: any) {
+  // Lobbies are switched off for the Event Week (src/lib/features.ts).
+  if (!lobbiesEnabled()) return res.status(404).json({ error: 'Not found' });
+
   if (req.method !== 'POST' && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -60,6 +64,19 @@ export default async function handler(req: any, res: any) {
       .get();
 
     for (const lobbyDoc of dueLive.docs) {
+      try {
+        await finishLobby(lobbyDoc.id);
+        finishedLive++;
+      } catch (err: any) {
+        errors.push(`finish ${lobbyDoc.id}: ${err.message}`);
+      }
+    }
+
+    // 2b. Live lobbies whose Card Check is over -> lock the results. Usually
+    // the every-minute notifications run or a player opening the lobby got
+    // there first. (One field, so no composite index is needed.)
+    const dueCardCheck = await db.collection('lobbies').where('cardCheckEndsAt', '<=', now).get();
+    for (const lobbyDoc of dueCardCheck.docs.filter((d) => d.data().status === 'live')) {
       try {
         await finishLobby(lobbyDoc.id);
         finishedLive++;

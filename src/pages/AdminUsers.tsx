@@ -3,18 +3,38 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   collection, query, orderBy, limit,
   startAfter, getDocs, documentId,
-  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch,
+  doc, getDoc, setDoc, updateDoc, deleteDoc,
   QueryDocumentSnapshot, DocumentData,
 } from 'firebase/firestore';
 import { setUserRole } from '../lib/adminRoles';
+import { Verification, verificationStatus, normalisePostcode } from '../lib/profile';
+import { rejectPlayer, verifyPlayer } from '../lib/verification';
+import { VerificationBox } from '../components/admin/VerificationBox';
 import {
   Search, Users, X, Mail, MapPin, Trophy, FileCheck,
-  FileX, ExternalLink, Loader2, ChevronDown, Calendar, UserPlus, CheckCircle,
-  Pencil, Save, Ban, ShieldCheck, ShieldOff, Trash2,
+  FileX, ExternalLink, Loader2, ChevronDown, Calendar,
+  Pencil, Save, Ban, ShieldCheck, ShieldOff, Trash2, IdCard,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 const PAGE_SIZE = 50;
+
+type StatusFilter = 'all' | 'pending' | 'rejected' | 'verified' | 'incomplete';
+
+const FILTERS: { id: StatusFilter; label: string }[] = [
+  { id: 'pending', label: 'Waiting for check' },
+  { id: 'rejected', label: 'Rejected' },
+  { id: 'verified', label: 'Verified' },
+  { id: 'incomplete', label: 'Profile incomplete' },
+  { id: 'all', label: 'Everyone' },
+];
+
+const STATUS_BADGE: Record<Exclude<StatusFilter, 'all'>, { label: string; className: string }> = {
+  pending: { label: 'Check', className: 'bg-blue-100 text-blue-700' },
+  rejected: { label: 'Rejected', className: 'bg-rose-100 text-rose-700' },
+  verified: { label: 'Verified', className: 'bg-emerald-100 text-emerald-700' },
+  incomplete: { label: 'Incomplete', className: 'bg-slate-100 text-slate-500' },
+};
 
 interface AdminParticipant {
   id: string;
@@ -26,7 +46,11 @@ interface AdminParticipant {
   handicap?: number;
   role?: string;
   createdAt?: string;
-  location?: { label?: string };
+  clubPostcode?: string;
+  gender?: string;
+  cdhNumber?: string;
+  verification?: Verification;
+  pendingPaidRounds?: number;
   membershipProofUrl?: string;
   membershipProofFileName?: string;
   paidRounds?: number;
@@ -44,7 +68,9 @@ export function AdminUsers() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedUser, setSelectedUser] = useState<AdminParticipant | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [makingParticipant, setMakingParticipant] = useState<Record<string, 'idle' | 'loading' | 'success' | 'error'>>({});
+  const [verifying, setVerifying] = useState<Record<string, boolean>>({});
+  const [rejectReason, setRejectReason] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<Partial<AdminParticipant>>({});
   const [savingEdit, setSavingEdit] = useState(false);
@@ -66,6 +92,9 @@ export function AdminUsers() {
       try {
         const snap = await getDoc(doc(db, 'participants', u.id));
         u.isParticipant = snap.exists();
+        // Credits live on the participant record, not the users doc.
+        u.paidRounds = snap.data()?.paidRounds ?? 0;
+        u.usedRounds = snap.data()?.usedRounds ?? 0;
       } catch {
         u.isParticipant = false;
       }
@@ -115,40 +144,34 @@ export function AdminUsers() {
     setSearchTerm(value);
   };
 
-  const handleMakeParticipant = async (u: AdminParticipant) => {
-    setMakingParticipant(prev => ({ ...prev, [u.id]: 'loading' }));
-    try {
-      // Public fields only: participant docs are publicly listed. Email,
-      // location and membership proof stay on the private users doc.
-      // Rounds the player paid for before this (pendingPaidRounds, set by
-      // /api/verify-payment) become their first paid rounds.
-      const userRef = doc(db, 'users', u.id);
-      const pending = (await getDoc(userRef)).data()?.pendingPaidRounds || 0;
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'participants', u.id), {
-        userId: u.id,
-        name: u.name || '',
-        golfClub: u.golfClub || '',
-        course: u.course || '',
-        handicap: u.handicap ?? 0,
-        avatarUrl: u.avatarUrl || '',
-        role: u.role === 'admin' ? 'admin' : 'user',
-        paidRounds: pending,
-        usedRounds: 0,
-        updatedAt: new Date().toISOString(),
-      }, { merge: true });
-      if (pending) batch.update(userRef, { pendingPaidRounds: 0 });
-      await batch.commit();
+  const applyLocally = (id: string, patch: Partial<AdminParticipant>) => {
+    setUsers(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x));
+    setSelectedUser(prev => prev && prev.id === id ? { ...prev, ...patch } : prev);
+  };
 
-      setUsers(prev => prev.map(x => x.id === u.id ? { ...x, isParticipant: true } : x));
-      if (selectedUser?.id === u.id) {
-        setSelectedUser(prev => prev ? { ...prev, isParticipant: true } : prev);
-      }
-      setMakingParticipant(prev => ({ ...prev, [u.id]: 'success' }));
-      setTimeout(() => setMakingParticipant(prev => ({ ...prev, [u.id]: 'idle' })), 2000);
+  const handleVerify = async (u: AdminParticipant) => {
+    setVerifying(prev => ({ ...prev, [u.id]: true }));
+    try {
+      const { verification, paidRounds } = await verifyPlayer(u);
+      applyLocally(u.id, { verification, isParticipant: true, pendingPaidRounds: 0, paidRounds });
     } catch (err) {
-      console.error(err);
-      setMakingParticipant(prev => ({ ...prev, [u.id]: 'error' }));
+      handleFirestoreError(err, OperationType.UPDATE, `users/${u.id}`);
+    } finally {
+      setVerifying(prev => ({ ...prev, [u.id]: false }));
+    }
+  };
+
+  const handleReject = async (u: AdminParticipant) => {
+    if (!rejectReason.trim()) return;
+    setVerifying(prev => ({ ...prev, [u.id]: true }));
+    try {
+      const verification = await rejectPlayer(u.id, rejectReason);
+      applyLocally(u.id, { verification });
+      setRejectReason('');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${u.id}`);
+    } finally {
+      setVerifying(prev => ({ ...prev, [u.id]: false }));
     }
   };
 
@@ -157,7 +180,8 @@ export function AdminUsers() {
       name: u.name || '',
       email: u.email || '',
       golfClub: u.golfClub || '',
-      course: u.course || '',
+      clubPostcode: u.clubPostcode || '',
+      cdhNumber: u.cdhNumber || '',
       handicap: u.handicap ?? 0,
     });
     setIsEditing(true);
@@ -172,13 +196,14 @@ export function AdminUsers() {
         email: editForm.email,
         emailLower: (editForm.email || '').toLowerCase(),
         golfClub: editForm.golfClub,
-        course: editForm.course,
+        clubPostcode: normalisePostcode(editForm.clubPostcode || ''),
+        cdhNumber: (editForm.cdhNumber || '').trim(),
         handicap: Number(editForm.handicap) || 0,
         updatedAt: new Date().toISOString(),
       };
       await updateDoc(doc(db, 'users', selectedUser.id), updates);
       if (selectedUser.isParticipant) {
-        const { email, emailLower, ...publicUpdates } = updates;
+        const { email, emailLower, clubPostcode, cdhNumber, ...publicUpdates } = updates;
         await updateDoc(doc(db, 'participants', selectedUser.id), publicUpdates);
       }
       const merged = { ...selectedUser, ...updates };
@@ -241,13 +266,12 @@ export function AdminUsers() {
     }
   };
 
-  const filteredUsers = searchTerm.trim()
-    ? users.filter(u => {
-        const term = searchTerm.trim().toLowerCase();
-        return (u.email || '').toLowerCase().includes(term) ||
-               (u.name || '').toLowerCase().includes(term);
-      })
-    : users;
+  const term = searchTerm.trim().toLowerCase();
+  const filteredUsers = users.filter(u =>
+    (statusFilter === 'all' || verificationStatus(u) === statusFilter) &&
+    (!term || (u.email || '').toLowerCase().includes(term) || (u.name || '').toLowerCase().includes(term))
+  );
+  const countByStatus = (f: StatusFilter) => f === 'all' ? users.length : users.filter(u => verificationStatus(u) === f).length;
 
   const formatDate = (iso?: string) => {
     if (!iso) return 'Unknown';
@@ -282,6 +306,20 @@ export function AdminUsers() {
         />
       </div>
 
+      <div className="flex flex-wrap gap-2">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            onClick={() => setStatusFilter(f.id)}
+            className={`text-xs font-black uppercase tracking-tight px-4 py-2 rounded-xl transition-colors ${
+              statusFilter === f.id ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border border-slate-100 hover:bg-slate-50'
+            }`}
+          >
+            {f.label} <span className="opacity-60">{countByStatus(f.id)}</span>
+          </button>
+        ))}
+      </div>
+
       {error && (
         <div className="bg-rose-50 border-2 border-rose-100 text-rose-700 px-4 py-3 rounded-xl font-bold text-sm">
           {error}
@@ -296,14 +334,14 @@ export function AdminUsers() {
           </div>
         ) : filteredUsers.length === 0 ? (
           <div className="p-24 text-center text-slate-400 font-bold">
-            No users found{searchTerm ? ` for "${searchTerm}"` : ''}.
+            No users found{searchTerm ? ` for "${searchTerm}"` : ''}{statusFilter !== 'all' ? ' with this status' : ''}.
           </div>
         ) : (
           <div className="divide-y divide-slate-50">
             {filteredUsers.map((u) => (
               <button
                 key={u.id}
-                onClick={() => setSelectedUser(u)}
+                onClick={() => { setSelectedUser(u); setRejectReason(''); }}
                 className="w-full flex items-center justify-between gap-4 p-5 hover:bg-slate-50 transition-colors text-left"
               >
                 <div className="flex items-center gap-4 min-w-0">
@@ -324,9 +362,10 @@ export function AdminUsers() {
                       <FileCheck size={18} />
                     </span>
                   )}
-                  {u.isParticipant && (
-                    <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-1 rounded-lg uppercase">Participant</span>
-                  )}
+                  {(() => {
+                    const badge = STATUS_BADGE[verificationStatus(u)];
+                    return <span className={`text-[10px] font-black px-2 py-1 rounded-lg uppercase ${badge.className}`}>{badge.label}</span>;
+                  })()}
                   {u.role === 'admin' && (
                     <span className="text-[10px] font-black bg-blue-100 text-blue-700 px-2 py-1 rounded-lg uppercase">Admin</span>
                   )}
@@ -435,8 +474,9 @@ export function AdminUsers() {
                   <div className="grid grid-cols-2 gap-4">
                     <EditField label="Name" value={editForm.name || ''} onChange={(v) => setEditForm({ ...editForm, name: v })} />
                     <EditField label="Email" value={editForm.email || ''} onChange={(v) => setEditForm({ ...editForm, email: v })} />
-                    <EditField label="Golf Club" value={editForm.golfClub || ''} onChange={(v) => setEditForm({ ...editForm, golfClub: v })} />
-                    <EditField label="Course" value={editForm.course || ''} onChange={(v) => setEditForm({ ...editForm, course: v })} />
+                    <EditField label="Home Club" value={editForm.golfClub || ''} onChange={(v) => setEditForm({ ...editForm, golfClub: v })} />
+                    <EditField label="Club Postcode" value={editForm.clubPostcode || ''} onChange={(v) => setEditForm({ ...editForm, clubPostcode: v })} />
+                    <EditField label="CDH Number" value={editForm.cdhNumber || ''} onChange={(v) => setEditForm({ ...editForm, cdhNumber: v })} />
                     <EditField
                       label="Handicap"
                       value={String(editForm.handicap ?? '')}
@@ -476,18 +516,35 @@ export function AdminUsers() {
                   <div className="font-bold text-slate-800">{selectedUser.handicap ?? 'Not set'}</div>
                 </div>
                 <div className="bg-slate-50 p-4 rounded-2xl space-y-1 col-span-2">
-                  <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Golf Club & Course</div>
-                  <div className="font-bold text-slate-800">{selectedUser.golfClub || 'Not set'}{selectedUser.course ? ` \u2014 ${selectedUser.course}` : ''}</div>
+                  <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Home Club</div>
+                  <div className="font-bold text-slate-800">{selectedUser.golfClub || 'Not set'}</div>
+                </div>
+                <div className="bg-slate-50 p-4 rounded-2xl space-y-1">
+                  <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
+                    <MapPin size={12} /> Club Postcode
+                  </div>
+                  <div className="font-bold text-slate-800">{selectedUser.clubPostcode || 'Not set'}</div>
+                </div>
+                <div className="bg-slate-50 p-4 rounded-2xl space-y-1">
+                  <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Gender / Tees</div>
+                  <div className="font-bold text-slate-800">
+                    {selectedUser.gender === 'male' ? 'Male · yellow' : selectedUser.gender === 'female' ? 'Female · red' : 'Not set'}
+                  </div>
                 </div>
                 <div className="bg-slate-50 p-4 rounded-2xl space-y-1 col-span-2">
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
-                    <MapPin size={12} /> Location
+                    <IdCard size={12} /> CDH Number
                   </div>
-                  <div className="font-bold text-slate-800">{selectedUser.location?.label || 'Not set'}</div>
+                  <div className="font-bold text-slate-800 font-mono">{selectedUser.cdhNumber || 'Not set'}</div>
                 </div>
                 <div className="bg-slate-50 p-4 rounded-2xl space-y-1">
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Rounds Paid</div>
-                  <div className="font-bold text-slate-800">{selectedUser.paidRounds ?? 0}</div>
+                  <div className="font-bold text-slate-800">
+                    {selectedUser.paidRounds ?? 0}
+                    {(selectedUser.pendingPaidRounds || 0) > 0 && (
+                      <span className="text-xs text-blue-600"> (+{selectedUser.pendingPaidRounds} moved over on verify)</span>
+                    )}
+                  </div>
                 </div>
                 <div className="bg-slate-50 p-4 rounded-2xl space-y-1">
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Rounds Used</div>
@@ -499,7 +556,7 @@ export function AdminUsers() {
               <div className="space-y-2">
                 <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
                   <FileCheck size={12} />
-                  Membership Proof
+                  Handicap Proof
                 </div>
                 {selectedUser.membershipProofUrl ? (
                   <div className="space-y-3">
@@ -528,40 +585,19 @@ export function AdminUsers() {
                 ) : (
                   <div className="flex items-center gap-2 bg-orange-50 border-2 border-orange-100 text-orange-700 px-4 py-3 rounded-xl font-bold text-sm">
                     <FileX size={18} />
-                    No membership proof uploaded
+                    No handicap proof uploaded
                   </div>
                 )}
               </div>
 
-              <div className="border-t border-slate-100 pt-6">
-                {selectedUser.isParticipant ? (
-                  <div className="flex items-center justify-center gap-2 bg-emerald-50 border-2 border-emerald-200 text-emerald-700 px-4 py-4 rounded-2xl font-black text-sm">
-                    <CheckCircle size={18} />
-                    PARTICIPANT
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => handleMakeParticipant(selectedUser)}
-                    disabled={makingParticipant[selectedUser.id] === 'loading'}
-                    className="w-full flex items-center justify-center gap-2 bg-emerald-600 text-white p-4 rounded-2xl font-black text-sm hover:bg-emerald-700 transition-colors disabled:opacity-60"
-                  >
-                    {makingParticipant[selectedUser.id] === 'loading' ? (
-                      <Loader2 size={18} className="animate-spin" />
-                    ) : makingParticipant[selectedUser.id] === 'success' ? (
-                      <CheckCircle size={18} />
-                    ) : (
-                      <UserPlus size={18} />
-                    )}
-                    {makingParticipant[selectedUser.id] === 'loading'
-                      ? 'MAKING PARTICIPANT...'
-                      : makingParticipant[selectedUser.id] === 'success'
-                        ? 'MADE PARTICIPANT!'
-                        : makingParticipant[selectedUser.id] === 'error'
-                          ? 'FAILED - TRY AGAIN'
-                          : 'MAKE PARTICIPANT'}
-                  </button>
-                )}
-              </div>
+              <VerificationBox
+                user={selectedUser}
+                busy={!!verifying[selectedUser.id]}
+                rejectReason={rejectReason}
+                onRejectReasonChange={setRejectReason}
+                onVerify={() => handleVerify(selectedUser)}
+                onReject={() => handleReject(selectedUser)}
+              />
             </motion.div>
           </div>
         )}

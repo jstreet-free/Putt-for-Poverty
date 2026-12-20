@@ -1,18 +1,22 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
-import { doc, writeBatch, setDoc, getDoc, onSnapshot, collection, query, where, orderBy, limit } from 'firebase/firestore';
+import { doc, writeBatch, getDoc, onSnapshot, collection, query, where, orderBy, limit, deleteField } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '../lib/firebase';
 import {
-  UserCircle, MapPin, Trophy, CreditCard, CheckCircle, Flag, Loader2, XCircle, ShieldCheck,
-  Upload, FileCheck, ExternalLink, Camera, History, Users, Calendar,
+  UserCircle, Trophy, CreditCard, CheckCircle, Flag, Loader2, XCircle, ShieldCheck,
+  Upload, FileCheck, ExternalLink, Camera, History, Users, Calendar, Clock, AlertTriangle,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { PlaceAutocomplete } from '../components/PlaceAutocomplete';
 import { getMyLobbies } from '../lib/lobbyService';
-import { HistoryEntry, Lobby, ScoreEntry } from '../types';
+import { LOBBIES_ENABLED } from '../lib/features';
+import { HistoryEntry, Lobby } from '../types';
 import { formatToPar } from '../lib/lobbyScoring';
+import {
+  Gender, VERIFIED_FIELDS, isCompleteProfile, missingProfileFields, normalisePostcode, verificationStatus,
+} from '../lib/profile';
+import { geocodePostcode } from '../lib/geocode';
 
 export function Register({ user, participant }: { user: any, participant: any }) {
   const navigate = useNavigate();
@@ -20,7 +24,6 @@ export function Register({ user, participant }: { user: any, participant: any })
   const [isPaying, setIsPaying] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [geocodingStatus, setGeocodingStatus] = useState<'idle' | 'searching' | 'found' | 'error'>('idle');
 
   const [membershipFile, setMembershipFile] = useState<File | null>(null);
   const [isUploadingMembership, setIsUploadingMembership] = useState(false);
@@ -31,7 +34,6 @@ export function Register({ user, participant }: { user: any, participant: any })
   const [avatarStatus, setAvatarStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
   const [myLobbies, setMyLobbies] = useState<Lobby[]>([]);
-  const [myScores, setMyScores] = useState<ScoreEntry[]>([]);
   const [myHistory, setMyHistory] = useState<HistoryEntry[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [lobbiesError, setLobbiesError] = useState<string | null>(null);
@@ -39,19 +41,18 @@ export function Register({ user, participant }: { user: any, participant: any })
   const [formData, setFormData] = useState({
     name: user?.displayName || '',
     golfClub: '',
-    course: '',
+    clubPostcode: '',
+    gender: '' as Gender | '',
     handicap: 18,
-    locationLabel: '',
+    cdhNumber: '',
   });
-  const [coords, setCoords] = useState<{lat: number, lng: number} | null>(null);
 
   // Rounds paid for before an admin made this player a participant; they
   // move onto the participant record when that happens.
   const [pendingPaidRounds, setPendingPaidRounds] = useState(0);
 
-  // The form is filled from the private users doc (the only place the home
-  // location is kept), with the public participant doc as a fallback for
-  // players registered before that split.
+  // The form is filled from the private users doc, with the public
+  // participant doc as a fallback for players registered before that split.
   useEffect(() => {
     const loadDraftProfile = async () => {
       if (!user) return;
@@ -63,14 +64,11 @@ export function Register({ user, participant }: { user: any, participant: any })
           setFormData({
             name: d.name || participant?.name || user.displayName || '',
             golfClub: d.golfClub || participant?.golfClub || '',
-            course: d.course || participant?.course || '',
+            clubPostcode: d.clubPostcode || '',
+            gender: d.gender === 'male' || d.gender === 'female' ? d.gender : '',
             handicap: d.handicap ?? participant?.handicap ?? 18,
-            locationLabel: d.location?.label || participant?.location?.label || '',
+            cdhNumber: d.cdhNumber || '',
           });
-          if (d.location?.lat && d.location?.lng) {
-            setCoords({ lat: d.location.lat, lng: d.location.lng });
-            setGeocodingStatus('found');
-          }
         }
       } catch (error) {
         handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
@@ -87,19 +85,42 @@ export function Register({ user, participant }: { user: any, participant: any })
     return () => unsub();
   }, [user]);
 
+  // A Complete Profile puts the player on the Players List: their public
+  // participant record is made the first time the profile is complete, so
+  // they can buy credits straight away (verification can come later).
+  const creatingParticipant = useRef(false);
+  useEffect(() => {
+    if (!user || participant || !userDocData || !isCompleteProfile(userDocData)) return;
+    if (creatingParticipant.current) return;
+    creatingParticipant.current = true;
+    (async () => {
+      try {
+        const partRef = doc(db, 'participants', user.uid);
+        if ((await getDoc(partRef)).exists()) return;
+        const batch = writeBatch(db);
+        batch.set(partRef, {
+          userId: user.uid,
+          name: userDocData.name,
+          golfClub: userDocData.golfClub,
+          handicap: userDocData.handicap,
+          avatarUrl: userDocData.avatarUrl || '',
+          role: 'user',
+          paidRounds: 0,
+          usedRounds: 0,
+          updatedAt: new Date().toISOString(),
+        });
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `participants/${user.uid}`);
+      } finally {
+        creatingParticipant.current = false;
+      }
+    })();
+  }, [user, participant, userDocData]);
+
   useEffect(() => {
     if (!user) return;
     setActivityLoading(true);
-
-    const scoresQuery = query(
-      collection(db, 'scores'),
-      where('participantId', '==', user.uid),
-      orderBy('submittedAt', 'desc'),
-      limit(20)
-    );
-    const unsubScores = onSnapshot(scoresQuery, (snap) => {
-      setMyScores(snap.docs.map(d => ({ id: d.id, ...d.data() } as ScoreEntry)));
-    }, (err) => handleFirestoreError(err, OperationType.LIST, 'scores'));
 
     const historyQuery = query(
       collection(db, 'users', user.uid, 'history'),
@@ -110,7 +131,9 @@ export function Register({ user, participant }: { user: any, participant: any })
       setMyHistory(snap.docs.map(d => ({ ...d.data() } as HistoryEntry)));
     }, (err) => handleFirestoreError(err, OperationType.LIST, 'history'));
 
-    getMyLobbies(user.uid)
+    if (!LOBBIES_ENABLED) {
+      setActivityLoading(false);
+    } else getMyLobbies(user.uid)
       .then((lobbies) => {
         // Once a lobby is finished/expired it moves to the Match History
         // section below instead — this list is only ever the one lobby (if
@@ -125,7 +148,6 @@ export function Register({ user, participant }: { user: any, participant: any })
       .finally(() => setActivityLoading(false));
 
     return () => {
-      unsubScores();
       unsubHistory();
     };
   }, [user]);
@@ -162,75 +184,11 @@ export function Register({ user, participant }: { user: any, participant: any })
   useEffect(() => {
   }, [participant]);
 
-  const handlePlaceSelect = (place: { lat: number; lng: number; label: string } | null) => {
-    if (place) {
-      setCoords({ lat: place.lat, lng: place.lng });
-      setFormData(prev => ({ ...prev, locationLabel: place.label }));
-      setGeocodingStatus('found');
-    } else {
-      setCoords(null);
-    }
-  };
-
-  const geocodeFallback = async () => {
-    if (!formData.locationLabel || coords) {
-      console.log('Skipping geocode fallback:', { label: !!formData.locationLabel, hasCoords: !!coords });
-      return;
-    }
-
-    setGeocodingStatus('searching');
-    console.log('Starting geocode fallback for:', formData.locationLabel);
-
-    const timeoutId = setTimeout(() => {
-      setGeocodingStatus(prev => prev === 'searching' ? 'error' : prev);
-      console.warn('Geocoding timed out');
-    }, 8000);
-
-    try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(formData.locationLabel)}`
-      );
-      const data = await res.json();
-      clearTimeout(timeoutId);
-      if (data && data[0]) {
-        setCoords({ lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) });
-        setFormData(prev => ({ ...prev, locationLabel: data[0].display_name }));
-        setGeocodingStatus('found');
-      } else {
-        setGeocodingStatus('error');
-      }
-    } catch (e) {
-      clearTimeout(timeoutId);
-      setGeocodingStatus('error');
-    }
-  };
   const handlePayment = async () => {
     if (!user) return;
     setIsPaying(true);
     
     try {
-      const finalLocation = coords ? { ...coords, label: formData.locationLabel } : null;
-      const userRef = doc(db, 'users', user.uid);
-      const privateRef = doc(db, 'users', user.uid, 'private', 'info');
-
-      const batch = writeBatch(db);
-      batch.set(userRef, {
-        name: formData.name,
-        golfClub: formData.golfClub,
-        course: formData.course,
-        handicap: Number(formData.handicap) || 0,
-        location: finalLocation || { label: formData.locationLabel },
-        userId: user.uid,
-        updatedAt: new Date().toISOString(),
-      }, { merge: true });
-
-      batch.set(privateRef, {
-        email: user.email,
-        updatedAt: new Date().toISOString(),
-      }, { merge: true });
-
-      await batch.commit();
-
       const idToken = await user.getIdToken();
       const response = await fetch('/api/create-checkout-session', {
         method: 'POST',
@@ -254,49 +212,61 @@ export function Register({ user, participant }: { user: any, participant: any })
     }
   };
 
+  // Saves the profile form. Changing anything an admin checked (see
+  // VERIFIED_FIELDS) puts a verified or rejected player back in the queue;
+  // firestore.rules insists on it.
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
     setIsSaving(true);
-    
-    try {
-      const finalLocation = coords ? { ...coords, label: formData.locationLabel } : null;
-      const batch = writeBatch(db);
-      const userRef = doc(db, 'users', user.uid);
-      const privateRef = doc(db, 'users', user.uid, 'private', 'info');
 
-      const profileFields = {
-        name: formData.name,
-        golfClub: formData.golfClub,
-        course: formData.course,
-        handicap: Number(formData.handicap) || 0,
-        location: finalLocation || { label: formData.locationLabel },
+    try {
+      const stored = userDocData || {};
+      const clubPostcode = normalisePostcode(formData.clubPostcode);
+      const samePostcode = clubPostcode === stored.clubPostcode && stored.clubLat != null;
+      const clubPoint = samePostcode
+        ? { lat: stored.clubLat, lng: stored.clubLng }
+        : clubPostcode ? await geocodePostcode(clubPostcode) : null;
+
+      const profile = {
+        name: formData.name.trim(),
+        golfClub: formData.golfClub.trim(),
+        clubPostcode,
+        handicap: Number.isFinite(formData.handicap) ? formData.handicap : 0,
+        cdhNumber: formData.cdhNumber.trim(),
+        ...(formData.gender ? { gender: formData.gender } : {}),
+      };
+      const changedChecked = VERIFIED_FIELDS.some(
+        (f) => f in profile && (profile as any)[f] !== (stored[f] ?? '')
+      );
+      const backToQueue = changedChecked && stored.verification && stored.verification.status !== 'pending';
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'users', user.uid), {
+        ...profile,
+        ...(clubPoint
+          ? { clubLat: clubPoint.lat, clubLng: clubPoint.lng }
+          : { clubLat: deleteField(), clubLng: deleteField() }),
+        ...(backToQueue ? { verification: { status: 'pending' } } : {}),
+        location: deleteField(), // home locations are no longer kept
         userId: user.uid,
         email: user.email,
         emailLower: user.email?.toLowerCase() || '',
         updatedAt: new Date().toISOString(),
-      };
+      }, { merge: true });
 
-      console.log('Saving profile:', profileFields);
-
-      batch.set(userRef, profileFields, { merge: true });
-
-      batch.set(privateRef, {
+      batch.set(doc(db, 'users', user.uid, 'private', 'info'), {
         email: user.email,
         updatedAt: new Date().toISOString(),
       }, { merge: true });
 
-      // If this user has already paid (participant doc exists), keep their
-      // participant record in sync too, so leaderboard/admin views reflect edits.
-      // (Public fields only: participant docs are publicly listed.)
+      // Public fields only: participant docs are publicly listed.
       if (participant) {
-        const partRef = doc(db, 'participants', user.uid);
-        batch.set(partRef, {
-          name: profileFields.name,
-          golfClub: profileFields.golfClub,
-          course: profileFields.course,
-          handicap: profileFields.handicap,
-          updatedAt: profileFields.updatedAt,
+        batch.set(doc(db, 'participants', user.uid), {
+          name: profile.name,
+          golfClub: profile.golfClub,
+          handicap: profile.handicap,
+          updatedAt: new Date().toISOString(),
         }, { merge: true });
       }
 
@@ -321,11 +291,14 @@ export function Register({ user, participant }: { user: any, participant: any })
       await uploadBytes(fileRef, membershipFile);
       const url = await getDownloadURL(fileRef);
 
+      // A new proof is something to check again.
+      const status = userDocData?.verification?.status;
       const membershipFields = {
         userId: user.uid,
         membershipProofUrl: url,
         membershipProofFileName: membershipFile.name,
         membershipProofUploadedAt: new Date().toISOString(),
+        ...(status && status !== 'pending' ? { verification: { status: 'pending' } } : {}),
       };
 
       const batch = writeBatch(db);
@@ -373,6 +346,9 @@ export function Register({ user, participant }: { user: any, participant: any })
 
   const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
+  // Judged on the saved profile, as the server does before taking payment.
+  const profileComplete = isCompleteProfile(userDocData);
+
   return (
     <div className="max-w-4xl mx-auto px-4 py-12 space-y-8">
       <div className="flex flex-col md:flex-row gap-8 items-start">
@@ -404,10 +380,12 @@ export function Register({ user, participant }: { user: any, participant: any })
             </div>
             <div className="space-y-1">
               <h1 className="text-4xl font-black text-slate-800 tracking-tight">PLAYER <span className="text-emerald-600">PROFILE</span></h1>
-              <p className="text-slate-500 font-medium">Keep your details updated for the leaderboard.</p>
+              <p className="text-slate-500 font-medium">Your details for the event week. Only the organisers see your postcode, CDH number and proof.</p>
               {avatarStatus === 'error' && <p className="text-xs text-rose-600 font-bold">Photo upload failed — please try again.</p>}
             </div>
           </div>
+
+          <VerificationPanel profile={userDocData} />
 
           <form onSubmit={handleSaveProfile} className="bg-white p-8 rounded-[2rem] border-2 border-slate-100 shadow-xl space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -416,16 +394,18 @@ export function Register({ user, participant }: { user: any, participant: any })
                 <input 
                   type="text"
                   required
+                  maxLength={90}
                   value={formData.name}
                   onChange={(e) => setFormData({...formData, name: e.target.value})}
                   className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-emerald-500 outline-none transition-all font-bold"
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-black text-slate-400 uppercase tracking-widest pl-1">Golf Club</label>
-                <input 
+                <label className="text-sm font-black text-slate-400 uppercase tracking-widest pl-1">Home Club</label>
+                <input
                   type="text"
                   required
+                  maxLength={150}
                   value={formData.golfClub}
                   onChange={(e) => setFormData({...formData, golfClub: e.target.value})}
                   className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-emerald-500 outline-none transition-all font-bold"
@@ -433,89 +413,63 @@ export function Register({ user, participant }: { user: any, participant: any })
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-black text-slate-400 uppercase tracking-widest pl-1">Home Course</label>
-                <input 
+                <label className="text-sm font-black text-slate-400 uppercase tracking-widest pl-1">Club Postcode</label>
+                <input
                   type="text"
                   required
-                  value={formData.course}
-                  onChange={(e) => setFormData({...formData, course: e.target.value})}
-                  className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-emerald-500 outline-none transition-all font-bold"
-                  placeholder="e.g. Brabazon Course"
+                  maxLength={12}
+                  value={formData.clubPostcode}
+                  onChange={(e) => setFormData({...formData, clubPostcode: e.target.value})}
+                  className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-emerald-500 outline-none transition-all font-bold uppercase"
+                  placeholder="e.g. B76 9PR"
                 />
+                <p className="text-[10px] font-bold text-slate-400 pl-1">Your club's postcode, not your home's.</p>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-black text-slate-400 uppercase tracking-widest pl-1">Handicap</label>
-                <input 
+                <label className="text-sm font-black text-slate-400 uppercase tracking-widest pl-1">Gender</label>
+                <select
+                  required
+                  value={formData.gender}
+                  onChange={(e) => setFormData({...formData, gender: e.target.value as Gender | ''})}
+                  className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-emerald-500 outline-none transition-all font-bold"
+                >
+                  <option value="" disabled>Choose…</option>
+                  <option value="male">Male (plays off yellow tees)</option>
+                  <option value="female">Female (plays off red tees)</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-black text-slate-400 uppercase tracking-widest pl-1">Handicap Index</label>
+                <input
                   type="number"
                   step="0.1"
+                  min={-10}
+                  max={54}
                   required
-                  value={formData.handicap}
+                  value={Number.isFinite(formData.handicap) ? formData.handicap : ''}
                   onChange={(e) => setFormData({...formData, handicap: parseFloat(e.target.value)})}
                   className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-emerald-500 outline-none transition-all font-bold"
                 />
               </div>
               <div className="md:col-span-2 space-y-2">
-                <label className="text-sm font-black text-slate-400 uppercase tracking-widest pl-1">City/Location (for Map)</label>
-                <PlaceAutocomplete 
-                  value={formData.locationLabel}
-                  onChange={(val) => {
-                    setFormData({...formData, locationLabel: val});
-                    setGeocodingStatus('idle');
-                    setCoords(null);
-                  }}
-                  onPlaceSelect={handlePlaceSelect}
-                  onBlur={() => {
-                    console.log('Place input blurred');
-                    geocodeFallback();
-                  }}
-                  className="w-full p-4 pl-12 pr-24 bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-emerald-500 outline-none transition-all font-bold"
+                <label className="text-sm font-black text-slate-400 uppercase tracking-widest pl-1">CDH Number</label>
+                <input
+                  type="text"
+                  required
+                  inputMode="numeric"
+                  pattern="[A-Za-z0-9]{5,20}"
+                  title="5 to 20 letters or digits, no spaces"
+                  value={formData.cdhNumber}
+                  onChange={(e) => setFormData({...formData, cdhNumber: e.target.value})}
+                  className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-emerald-500 outline-none transition-all font-bold"
+                  placeholder="e.g. 1012345678"
                 />
-                <div className="flex flex-wrap items-center gap-2 mt-2">
-                  {geocodingStatus === 'found' ? (
-                    <div className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-2 py-1.5 rounded-lg flex items-center gap-1">
-                      <CheckCircle size={12} />
-                      LOCATION VERIFIED
-                    </div>
-                  ) : geocodingStatus === 'searching' ? (
-                    <div className="text-[10px] font-black text-slate-400 bg-slate-50 px-2 py-1.5 rounded-lg flex items-center gap-1 animate-pulse">
-                      <Loader2 size={12} className="animate-spin" />
-                      VERIFYING...
-                    </div>
-                  ) : formData.locationLabel ? (
-                    <button 
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        geocodeFallback();
-                      }}
-                      className="text-[10px] font-black text-white bg-orange-500 hover:bg-orange-600 px-3 py-1.5 rounded-lg transition-colors shadow-sm cursor-pointer active:scale-95"
-                    >
-                      NOT VERIFIED - CLICK TO VERIFY
-                    </button>
-                  ) : null}
-                  {geocodingStatus === 'error' && (
-                    <div className="w-full mt-2 space-y-2">
-                      <div className="text-[10px] font-black text-rose-600 bg-rose-100 border border-rose-200 px-2.5 py-1.5 rounded-lg inline-block">
-                        COULD NOT VERIFY THIS ADDRESS
-                      </div>
-                      <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 text-xs font-semibold text-slate-600 leading-relaxed max-w-lg">
-                        <p className="mb-2 text-[11px]">
-                          We couldn't match that to a place. Try being a bit more specific — for example, add
-                          the country name (e.g. "Birmingham, UK" instead of just "Birmingham").
-                        </p>
-                        <p className="text-[10px] text-slate-400">
-                          If this keeps happening, you can still save your profile — your pin just won't appear
-                          on the global map until the location is verified.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-                <p className="text-[10px] font-bold text-slate-400 pl-4 uppercase tracking-tighter">Enter City and Country to appear on the global map</p>
+                <p className="text-[10px] font-bold text-slate-400 pl-1">
+                  Your England Golf membership number, shown in the My England Golf app. Playing abroad? Use your national handicap ID.
+                </p>
               </div>
             </div>
-            
+
             <div className="space-y-4 pt-4">
               {saveStatus === 'success' && (
                 <div className="bg-emerald-50 border-2 border-emerald-100 text-emerald-700 px-4 py-3 rounded-xl font-bold text-sm flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -532,7 +486,7 @@ export function Register({ user, participant }: { user: any, participant: any })
               
               <button 
                 type="submit"
-                disabled={isSaving || geocodingStatus === 'searching'}
+                disabled={isSaving}
                 className={`w-full p-5 rounded-2xl font-black text-lg transition-all shadow-lg disabled:opacity-50 flex items-center justify-center gap-2 ${
                   saveStatus === 'success' ? 'bg-emerald-500 text-white' : 'bg-slate-900 text-white hover:bg-emerald-600'
                 }`}
@@ -541,11 +495,6 @@ export function Register({ user, participant }: { user: any, participant: any })
                   <>
                     <Loader2 className="animate-spin" size={20} />
                     SAVING...
-                  </>
-                ) : geocodingStatus === 'searching' ? (
-                  <>
-                    <Loader2 className="animate-spin" size={20} />
-                    VERIFYING LOCATION...
                   </>
                 ) : saveStatus === 'success' ? (
                   'PROFILE UPDATED!'
@@ -556,31 +505,36 @@ export function Register({ user, participant }: { user: any, participant: any })
             </div>
           </form>
 
-          {/* Golf Club Membership */}
+          {/* Handicap Proof */}
           <div className="bg-white p-8 rounded-[2rem] border-2 border-slate-100 shadow-xl space-y-6">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center">
                 <ShieldCheck size={22} />
               </div>
               <div>
-                <h2 className="text-xl font-black text-slate-800 tracking-tight">GOLF CLUB MEMBERSHIP</h2>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Proof of membership at a recognised club</p>
+                <h2 className="text-xl font-black text-slate-800 tracking-tight">HANDICAP PROOF</h2>
+                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">A screenshot from My England Golf</p>
               </div>
             </div>
 
-            {participant?.membershipProofUrl ? (
+            <p className="text-sm text-slate-500 font-medium leading-relaxed">
+              Open the My England Golf app and take a screenshot that shows <span className="font-bold text-slate-700">your name, your club and your handicap index</span>.
+              An organiser checks it against your CDH number.
+            </p>
+
+            {userDocData?.membershipProofUrl ? (
               <div className="flex items-center justify-between gap-4 bg-emerald-50 border-2 border-emerald-100 rounded-2xl p-4">
                 <div className="flex items-center gap-3 min-w-0">
                   <FileCheck size={20} className="text-emerald-600 shrink-0" />
                   <div className="min-w-0">
                     <p className="font-bold text-emerald-800 truncate">
-                      {participant.membershipProofFileName || 'Membership document'}
+                      {userDocData.membershipProofFileName || 'Handicap proof'}
                     </p>
                     <p className="text-[10px] font-bold text-emerald-500 uppercase tracking-widest">Uploaded</p>
                   </div>
                 </div>
                 <a
-                  href={participant.membershipProofUrl}
+                  href={userDocData.membershipProofUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-1 text-xs font-black text-emerald-700 hover:text-emerald-900 shrink-0"
@@ -590,48 +544,55 @@ export function Register({ user, participant }: { user: any, participant: any })
                 </a>
               </div>
             ) : (
-              <div className="space-y-4">
-                <div className="bg-orange-50 border-2 border-orange-100 text-orange-700 px-4 py-3 rounded-xl font-bold text-sm">
-                  No membership proof on file yet. Add one below to help us verify your entry.
-                </div>
-
-                {membershipStatus === 'success' && (
-                  <div className="bg-emerald-50 border-2 border-emerald-100 text-emerald-700 px-4 py-3 rounded-xl font-bold text-sm flex items-center gap-2">
-                    <CheckCircle size={18} />
-                    Membership document uploaded!
-                  </div>
-                )}
-                {membershipStatus === 'error' && (
-                  <div className="bg-rose-50 border-2 border-rose-100 text-rose-700 px-4 py-3 rounded-xl font-bold text-sm flex items-center gap-2">
-                    <XCircle size={18} />
-                    Upload failed. Please try again.
-                  </div>
-                )}
-
-                <label className="flex items-center gap-3 w-full bg-slate-50 border-2 border-dashed border-slate-200 rounded-2xl p-4 font-bold text-slate-500 cursor-pointer hover:border-emerald-400 hover:text-emerald-700 transition-colors">
-                  {membershipFile ? <FileCheck size={18} className="text-emerald-600 shrink-0" /> : <Upload size={18} className="shrink-0" />}
-                  <span className="truncate text-sm">
-                    {membershipFile ? membershipFile.name : 'Upload a photo or PDF of your membership'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    className="hidden"
-                    onChange={(e) => setMembershipFile(e.target.files?.[0] || null)}
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  onClick={handleUploadMembership}
-                  disabled={!membershipFile || isUploadingMembership}
-                  className="w-full flex items-center justify-center gap-2 bg-blue-600 text-white p-4 rounded-2xl font-black uppercase text-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
-                >
-                  {isUploadingMembership ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />}
-                  {isUploadingMembership ? 'UPLOADING...' : 'UPLOAD MEMBERSHIP PROOF'}
-                </button>
+              <div className="bg-orange-50 border-2 border-orange-100 text-orange-700 px-4 py-3 rounded-xl font-bold text-sm">
+                No handicap proof yet. You need one to take part.
               </div>
             )}
+
+            <div className="space-y-4">
+              {membershipStatus === 'success' && (
+                <div className="bg-emerald-50 border-2 border-emerald-100 text-emerald-700 px-4 py-3 rounded-xl font-bold text-sm flex items-center gap-2">
+                  <CheckCircle size={18} />
+                  Handicap proof uploaded!
+                </div>
+              )}
+              {membershipStatus === 'error' && (
+                <div className="bg-rose-50 border-2 border-rose-100 text-rose-700 px-4 py-3 rounded-xl font-bold text-sm flex items-center gap-2">
+                  <XCircle size={18} />
+                  Upload failed. Please try again.
+                </div>
+              )}
+
+              <label className="flex items-center gap-3 w-full bg-slate-50 border-2 border-dashed border-slate-200 rounded-2xl p-4 font-bold text-slate-500 cursor-pointer hover:border-emerald-400 hover:text-emerald-700 transition-colors">
+                {membershipFile ? <FileCheck size={18} className="text-emerald-600 shrink-0" /> : <Upload size={18} className="shrink-0" />}
+                <span className="truncate text-sm">
+                  {membershipFile
+                    ? membershipFile.name
+                    : userDocData?.membershipProofUrl ? 'Replace with a new screenshot' : 'Choose your screenshot'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,.pdf"
+                  className="hidden"
+                  onChange={(e) => setMembershipFile(e.target.files?.[0] || null)}
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={handleUploadMembership}
+                disabled={!membershipFile || isUploadingMembership}
+                className="w-full flex items-center justify-center gap-2 bg-blue-600 text-white p-4 rounded-2xl font-black uppercase text-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
+              >
+                {isUploadingMembership ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />}
+                {isUploadingMembership ? 'UPLOADING...' : 'UPLOAD HANDICAP PROOF'}
+              </button>
+              {userDocData?.verification?.status === 'verified' && (
+                <p className="text-[10px] font-bold text-slate-400 text-center">
+                  Uploading a new proof means an organiser checks you again.
+                </p>
+              )}
+            </div>
           </div>
         </div>
 
@@ -656,13 +617,21 @@ export function Register({ user, participant }: { user: any, participant: any })
               <p className="text-[10px] font-bold opacity-70">Paid: {participant?.paidRounds || 0} · Used: {participant?.usedRounds || 0}</p>
               {pendingPaidRounds > 0 && (
                 <p className="text-[10px] font-bold text-emerald-100">
-                  +{pendingPaidRounds} paid, added once the organiser confirms your registration
+                  +{pendingPaidRounds} paid, added once an organiser verifies you
                 </p>
               )}
             </div>
 
             <div className="space-y-4 relative z-10">
-              {participant?.paidRounds > participant?.usedRounds ? (
+              {!LOBBIES_ENABLED ? (
+                <button
+                  onClick={() => navigate('/my-rounds')}
+                  className="w-full bg-white text-emerald-900 p-4 rounded-xl font-black text-sm flex items-center justify-center gap-2 hover:bg-emerald-50 transition-colors"
+                >
+                  MY ROUNDS
+                  <Trophy size={18} />
+                </button>
+              ) : participant?.paidRounds > participant?.usedRounds ? (
                 <button 
                   onClick={() => navigate('/lobbies')}
                   className="w-full bg-white text-emerald-900 p-4 rounded-xl font-black text-sm flex items-center justify-center gap-2 hover:bg-emerald-50 transition-colors"
@@ -676,12 +645,17 @@ export function Register({ user, participant }: { user: any, participant: any })
                 </div>
               )}
               
+              {!profileComplete && (
+                <p className="text-xs font-bold text-emerald-100 text-center">
+                  Complete and save your profile to buy a round.
+                </p>
+              )}
               <button 
                 onClick={handlePayment}
-                disabled={isPaying || isVerifying}
+                disabled={isPaying || isVerifying || !profileComplete}
                 className="w-full bg-orange-500 text-white p-5 rounded-xl font-black text-lg hover:bg-orange-400 transition-all shadow-xl disabled:opacity-50"
               >
-                {isPaying ? 'PROCESSING...' : (participant?.paidRounds > 0 ? 'BUY ANOTHER ROUND' : 'PAY £20 FEE')}
+                {isPaying ? 'PROCESSING...' : (participant?.paidRounds > 0 ? 'BUY ANOTHER ROUND' : 'BUY A ROUND · £20')}
               </button>
 
               <p className="text-[10px] text-emerald-200 font-bold text-center uppercase tracking-widest leading-tight">
@@ -695,30 +669,95 @@ export function Register({ user, participant }: { user: any, participant: any })
             <ul className="space-y-3 text-sm font-medium text-slate-500">
               <li className="flex items-center gap-2">
                 <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
-                Live World Scoreboard
+                Play any day of the event week
               </li>
               <li className="flex items-center gap-2">
                 <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
-                Participant Map Pin
+                Every round checked by the organisers
               </li>
               <li className="flex items-center gap-2 text-emerald-600 font-bold">
                 <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
-                Eligible for Prizes
+                Every round goes to charity
               </li>
             </ul>
           </div>
         </div>
       </div>
 
-      {user && (
+      {/* Lobby activity only; Event Week rounds live on My Rounds. */}
+      {user && LOBBIES_ENABLED && (
         <MyActivity
           lobbies={myLobbies}
-          scores={myScores}
           history={myHistory}
           loading={activityLoading}
           lobbiesError={lobbiesError}
         />
       )}
+    </div>
+  );
+}
+
+// Where the player stands with the organisers: what's missing, waiting for
+// a check, verified, or rejected with the reason to fix.
+function VerificationPanel({ profile }: { profile: any }) {
+  const status = verificationStatus(profile);
+
+  if (status === 'incomplete') {
+    const missing = missingProfileFields(profile);
+    return (
+      <div className="bg-orange-50 border-2 border-orange-100 rounded-[2rem] p-6 space-y-3">
+        <div className="flex items-center gap-2 text-orange-700 font-black uppercase tracking-tight text-sm">
+          <AlertTriangle size={18} />
+          Finish your profile to take part
+        </div>
+        <p className="text-sm text-orange-700 font-medium">Still needed:</p>
+        <ul className="flex flex-wrap gap-2">
+          {missing.map((m) => (
+            <li key={m} className="text-xs font-black bg-white text-orange-700 border border-orange-200 px-3 py-1.5 rounded-lg">{m}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  if (status === 'rejected') {
+    return (
+      <div className="bg-rose-50 border-2 border-rose-100 rounded-[2rem] p-6 space-y-2">
+        <div className="flex items-center gap-2 text-rose-700 font-black uppercase tracking-tight text-sm">
+          <XCircle size={18} />
+          An organiser couldn't verify your details
+        </div>
+        {profile?.verification?.reason && (
+          <p className="text-sm text-rose-800 font-bold bg-white border border-rose-100 rounded-xl p-3">"{profile.verification.reason}"</p>
+        )}
+        <p className="text-sm text-rose-700 font-medium">
+          Fix your details or upload a new proof below, and we'll check again. Your rounds only count once you're verified.
+        </p>
+      </div>
+    );
+  }
+
+  if (status === 'verified') {
+    return (
+      <div className="bg-emerald-50 border-2 border-emerald-100 rounded-[2rem] p-6 flex items-center gap-3">
+        <CheckCircle size={22} className="text-emerald-600 shrink-0" />
+        <div>
+          <div className="text-emerald-800 font-black uppercase tracking-tight text-sm">Verified</div>
+          <p className="text-sm text-emerald-700 font-medium">An organiser has checked your membership. You're all set.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-blue-50 border-2 border-blue-100 rounded-[2rem] p-6 flex items-center gap-3">
+      <Clock size={22} className="text-blue-600 shrink-0" />
+      <div>
+        <div className="text-blue-800 font-black uppercase tracking-tight text-sm">Waiting for an organiser to check</div>
+        <p className="text-sm text-blue-700 font-medium">
+          You can already buy rounds and play. Your rounds count once an organiser has verified your membership.
+        </p>
+      </div>
     </div>
   );
 }
@@ -729,15 +768,8 @@ function formatLobbyDate(value: any): string {
   return d.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function formatScoreDate(value: any): string {
-  const d = value?.toDate ? value.toDate() : value ? new Date(value) : null;
-  if (!d || isNaN(d.getTime())) return 'Unknown date';
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-function MyActivity({ lobbies, scores, history, loading, lobbiesError }: {
+function MyActivity({ lobbies, history, loading, lobbiesError }: {
   lobbies: Lobby[];
-  scores: ScoreEntry[];
   history: HistoryEntry[];
   loading: boolean;
   lobbiesError: string | null;
@@ -829,27 +861,6 @@ function MyActivity({ lobbies, scores, history, loading, lobbiesError }: {
         )}
       </div>
 
-      <div className="space-y-4 pt-6 border-t border-slate-100">
-        <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-          <Flag size={14} />
-          Score Submissions
-        </h3>
-        {scores.length === 0 ? (
-          <p className="text-sm text-slate-400 font-medium">No rounds submitted yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {scores.map((s) => (
-              <div key={s.id} className="flex items-center justify-between gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                <div className="min-w-0">
-                  <div className="font-bold text-slate-800 text-sm truncate">{s.golfClub}</div>
-                  <div className="text-xs text-slate-400 font-medium">{formatScoreDate(s.submittedAt)}</div>
-                </div>
-                <span className="text-xl font-black text-emerald-600 shrink-0">{s.points} pts</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

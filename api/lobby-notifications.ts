@@ -2,6 +2,7 @@ import { verifyCaller } from './_lib/auth.js';
 import { db } from './_lib/admin.js';
 import { HttpError, sendError } from './_lib/http.js';
 import { processLobby } from './_lib/lobbyNotifications.js';
+import { lobbiesEnabled } from './_lib/features.js';
 
 // One endpoint for both callers, because Vercel's free tier allows 12
 // functions and this is the twelfth.
@@ -10,6 +11,9 @@ import { processLobby } from './_lib/lobbyNotifications.js';
 //   - A lobby member, right after saving a score: just their lobby, so score
 //     notifications go out immediately instead of on the next minute.
 export default async function handler(req: any, res: any) {
+  // Lobbies are switched off for the Event Week (src/lib/features.ts).
+  if (!lobbiesEnabled()) return res.status(404).json({ error: 'Not found' });
+
   if (req.method !== 'POST' && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }

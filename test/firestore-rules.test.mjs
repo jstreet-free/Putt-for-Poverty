@@ -404,3 +404,216 @@ test('an outsider cannot read team cards', async () => {
 //   2. In another terminal: node --test test/firestore-rules.test.mjs
 // Or in one step:
 //   npx firebase-tools emulators:exec --only firestore "node --test test/firestore-rules.test.mjs"
+
+// --- Verification (Event Week) ---
+
+const VERIFIED_PLAYER = {
+  uid: PLAYER, role: 'user', name: 'Player', golfClub: 'Test Club', clubPostcode: 'B76 9PR',
+  gender: 'male', handicap: 18, cdhNumber: '1012345678', membershipProofUrl: 'https://example.test/p.png',
+  verification: { status: 'verified', reviewedBy: 'admin-uid', reviewedAt: '2027-06-01T00:00:00.000Z' },
+};
+
+test('a player cannot verify themselves', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), { ...VERIFIED_PLAYER, verification: { status: 'pending' } }); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { verification: { status: 'verified' } }));
+});
+
+test('a new user cannot create their users doc already verified', async () => {
+  const asNew = testEnv.authenticatedContext('newcomer').firestore();
+  await assertFails(setDoc(doc(asNew, 'users/newcomer'), { uid: 'newcomer', verification: { status: 'verified' } }));
+});
+
+test('a rejected player cannot clear the rejection without changing anything', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), { ...VERIFIED_PLAYER, verification: { status: 'rejected', reason: 'Blurry' } }); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { verification: { status: 'verified' } }));
+});
+
+test('a verified player cannot change their CDH number and stay verified', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { cdhNumber: '9999999999' }));
+});
+
+test('a verified player cannot swap their proof and stay verified', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { membershipProofUrl: 'https://example.test/other.png' }));
+});
+
+test('a verified player CAN change their CDH number by going back to the queue (control)', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(updateDoc(doc(asPlayer, 'users/' + PLAYER), { cdhNumber: '9999999999', verification: { status: 'pending' } }));
+});
+
+test('a verified player CAN change their handicap and stay verified (control)', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(updateDoc(doc(asPlayer, 'users/' + PLAYER), { handicap: 16.2 }));
+});
+
+test('a player cannot set a gender outside the two tee sets', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), VERIFIED_PLAYER); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { gender: 'other-tees' }));
+});
+
+test('an admin CAN verify and reject a player (control)', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/admin-uid'), { uid: 'admin-uid', role: 'admin' });
+    await setDoc(doc(db, 'users/' + PLAYER), { ...VERIFIED_PLAYER, verification: { status: 'pending' } });
+  });
+  const asAdmin = testEnv.authenticatedContext('admin-uid').firestore();
+  await assertSucceeds(updateDoc(doc(asAdmin, 'users/' + PLAYER), { verification: { status: 'verified', reviewedBy: 'admin-uid' } }));
+  await assertSucceeds(updateDoc(doc(asAdmin, 'users/' + PLAYER), { verification: { status: 'rejected', reason: 'No CDH match' } }));
+});
+
+// --- Course Tees (Event Week) ---
+
+const PARS_18 = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 3, 5, 4, 4, 3, 4, 5];
+const SI_18 = [7, 1, 15, 11, 3, 13, 17, 5, 9, 8, 2, 16, 12, 4, 14, 18, 6, 10];
+const COURSE_18 = { ...COURSE, holes: 18, pars: PARS_18, checked: true };
+const MEN_TEE = { strokeIndex: SI_18, slope: 128, courseRating: 70.4 };
+
+async function asCourseAdmin() {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'courses/c18'), COURSE_18);
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+  });
+  return testEnv.authenticatedContext('boss').firestore();
+}
+
+test('an admin CAN add tees and a postcode to a course (control)', async () => {
+  const asAdmin = await asCourseAdmin();
+  await assertSucceeds(updateDoc(doc(asAdmin, 'courses/c18'), {
+    postcode: 'B76 9PR',
+    tees: { men: MEN_TEE, women: { ...MEN_TEE, pars: PARS_18, slope: 131, courseRating: 74.1 } },
+  }));
+});
+
+test('a tee needs a stroke index for every hole', async () => {
+  const asAdmin = await asCourseAdmin();
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { men: { ...MEN_TEE, strokeIndex: SI_18.slice(0, 9) } } }));
+});
+
+test('a tee slope must be a whole number from 55 to 155', async () => {
+  const asAdmin = await asCourseAdmin();
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { men: { ...MEN_TEE, slope: 200 } } }));
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { men: { ...MEN_TEE, slope: 128.5 } } }));
+});
+
+test('only men\'s and women\'s tees, with no extra fields', async () => {
+  const asAdmin = await asCourseAdmin();
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { white: MEN_TEE } }));
+  await assertFails(updateDoc(doc(asAdmin, 'courses/c18'), { tees: { men: { ...MEN_TEE, note: 'x' } } }));
+});
+
+// --- Rounds and Check-ins (Event Week) ---
+
+const ROUND = { userId: PLAYER, courseId: 'c1', datePlayed: '2027-07-06', strokes: Array(18).fill(5), status: 'submitted' };
+
+test('a player can read their own round', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'rounds/r1'), ROUND); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(getDoc(doc(asPlayer, 'rounds/r1')));
+});
+
+test('a player cannot read anyone else\'s round', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'rounds/r1'), ROUND); });
+  const asOutsider = testEnv.authenticatedContext(OUTSIDER).firestore();
+  await assertFails(getDoc(doc(asOutsider, 'rounds/r1')));
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'rounds/r1')));
+});
+
+test('a player cannot write a round, even their own', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'rounds/r1'), ROUND); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'rounds/r2'), ROUND));
+  await assertFails(updateDoc(doc(asPlayer, 'rounds/r1'), { status: 'approved' }));
+});
+
+test('an admin CAN read any round (control)', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'rounds/r1'), ROUND);
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+  });
+  await assertSucceeds(getDoc(doc(testEnv.authenticatedContext('boss').firestore(), 'rounds/r1')));
+});
+
+test('a player CAN check in with the server\'s time (control)', async () => {
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(setDoc(doc(asPlayer, 'checkIns/k1'), { userId: PLAYER, lat: 52.56, lng: -1.73, accuracy: 12, at: serverTimestamp() }));
+});
+
+test('a check-in cannot be backdated or made for someone else', async () => {
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'checkIns/k1'), { userId: PLAYER, lat: 52.56, lng: -1.73, at: Timestamp.fromMillis(Date.now() - 86400000) }));
+  await assertFails(setDoc(doc(asPlayer, 'checkIns/k2'), { userId: OUTSIDER, lat: 52.56, lng: -1.73, at: serverTimestamp() }));
+});
+
+test('a check-in cannot be pre-linked to a round or edited later', async () => {
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(setDoc(doc(asPlayer, 'checkIns/k1'), { userId: PLAYER, lat: 52.56, lng: -1.73, at: serverTimestamp(), roundId: 'r1' }));
+  await seed(async (db) => { await setDoc(doc(db, 'checkIns/k3'), { userId: PLAYER, lat: 1, lng: 1, at: Timestamp.now() }); });
+  await assertFails(updateDoc(doc(asPlayer, 'checkIns/k3'), { lat: 52.56 }));
+});
+
+test('nobody else can read a player\'s check-ins', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'checkIns/k3'), { userId: PLAYER, lat: 1, lng: 1, at: Timestamp.now() }); });
+  await assertFails(getDoc(doc(testEnv.authenticatedContext(OUTSIDER).firestore(), 'checkIns/k3')));
+});
+
+// --- Hidden points (Event Week) ---
+
+test('anyone can read the Published Results, nobody can write them from a browser', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'publishedResults/eventWeek'), { publishedAt: '2027-07-14', rows: [] });
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+  });
+  await assertSucceeds(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'publishedResults/eventWeek')));
+  await assertFails(setDoc(doc(testEnv.authenticatedContext('boss').firestore(), 'publishedResults/eventWeek'), { rows: [] }));
+});
+
+test('old score records are no longer public', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'scores/s1'), { participantId: PLAYER, points: 40 }); });
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'scores/s1')));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext(PLAYER).firestore(), 'scores/s1')));
+});
+
+test('not even an admin can put a score on a participant record', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+    await setDoc(doc(db, 'participants/' + PLAYER), { userId: PLAYER, name: 'Player', golfClub: 'Club', handicap: 18, paidRounds: 1, usedRounds: 0 });
+  });
+  const asAdmin = testEnv.authenticatedContext('boss').firestore();
+  await assertFails(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { score: 42 }));
+  await assertFails(setDoc(doc(asAdmin, 'participants/new'), { userId: 'new', name: 'N', golfClub: 'C', handicap: 1, score: 3 }));
+  await assertSucceeds(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { paidRounds: 2 }));
+});
+
+test('an admin CAN still edit an old record that has a score, but not the score', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+    await setDoc(doc(db, 'participants/' + PLAYER), { userId: PLAYER, name: 'Player', golfClub: 'Club', handicap: 18, paidRounds: 1, usedRounds: 0, score: 30 });
+  });
+  const asAdmin = testEnv.authenticatedContext('boss').firestore();
+  await assertSucceeds(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { paidRounds: 2 }));
+  await assertFails(updateDoc(doc(asAdmin, 'participants/' + PLAYER), { score: 44 }));
+});
+
+test('admin notes are for admins only', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+    await setDoc(doc(db, 'adminNotes/' + PLAYER), { text: 'Called the club', updatedBy: 'boss', updatedAt: 'x' });
+  });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertFails(getDoc(doc(asPlayer, 'adminNotes/' + PLAYER)));
+  await assertFails(setDoc(doc(asPlayer, 'adminNotes/' + PLAYER), { text: 'all fine' }));
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'adminNotes/' + PLAYER)));
+
+  const asAdmin = testEnv.authenticatedContext('boss').firestore();
+  await assertSucceeds(getDoc(doc(asAdmin, 'adminNotes/' + PLAYER)));
+  await assertSucceeds(setDoc(doc(asAdmin, 'adminNotes/' + PLAYER), { text: 'Membership confirmed', updatedBy: 'boss', updatedAt: 'y' }));
+});

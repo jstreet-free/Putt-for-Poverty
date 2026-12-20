@@ -4,6 +4,9 @@ import { isAdminCaller } from '../admin.js';
 import { HttpError, sendError } from '../http.js';
 import { getPars, getPlayerPars, hasOwnPars, rankScorecards, sumPars, tallyStrokes, Tally } from '../scoring.js';
 import { isTeamFormat, rankTeams, TeamStandingRow, TeamTally } from '../teamScoring.js';
+import { loadLobbyCards } from '../lobbyCards.js';
+import { buildUnits, CARD_CHECK_MS, cardCheckBody } from '../notificationPlan.js';
+import { markUnreachable, sendPush } from '../push.js';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -135,6 +138,40 @@ export async function finishLobby(lobbyId: string): Promise<{ standingsCount: nu
   return outcome;
 }
 
+// The host's Finish: if any card has missing holes, start the Card Check
+// (CONTEXT.md) instead of locking the results: tell those players which
+// holes, and lock when it ends. Returns null when every card is complete,
+// so the caller can lock straight away.
+export async function openCardCheck(lobbyId: string): Promise<{ cardCheckEndsAt: string; missing: { name: string; holes: number[] }[] } | null> {
+  const loaded = await loadLobbyCards(lobbyId);
+  if (!loaded) throw new HttpError(404, 'Lobby not found.');
+  const gaps = buildUnits(loaded).filter((u) => u.missing.length > 0);
+  if (gaps.length === 0) return null;
+
+  const expiresMs = loaded.lobbyDoc.expiresAt?.toMillis?.() ?? Infinity;
+  const endsAt = Timestamp.fromMillis(Math.min(Date.now() + CARD_CHECK_MS, expiresMs));
+  const opened = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(loaded.lobbyRef);
+    const lobby = snap.data();
+    if (!lobby || lobby.status !== 'live') throw new HttpError(409, 'Lobby is not live.');
+    if (lobby.cardCheckEndsAt) return false; // someone else just opened it
+    tx.update(loaded.lobbyRef, { cardCheckEndsAt: endsAt });
+    return true;
+  });
+
+  if (opened) {
+    const url = `/lobbies?lobby=${lobbyId}`;
+    const results = await Promise.all(gaps.map((unit) => sendPush(unit.playerIds, {
+      title: loaded.lobbyDoc.name, body: cardCheckBody(unit.missing, unit.isTeam), tag: `card-check-${lobbyId}`, url,
+    })));
+    await markUnreachable(loaded.lobbyRef, results.flatMap((r) => r.unreachable));
+  }
+  return {
+    cardCheckEndsAt: endsAt.toDate().toISOString(),
+    missing: gaps.map((u) => ({ name: u.name, holes: u.missing })),
+  };
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -144,7 +181,8 @@ export default async function handler(req: any, res: any) {
     const caller = await verifyCaller(req);
     if (!caller) throw new HttpError(401, 'Unauthorized');
 
-    const { lobbyId } = req.body || {};
+    // lock: the host (or an admin) skipping or ending the Card Check.
+    const { lobbyId, lock } = req.body || {};
     if (typeof lobbyId !== 'string' || !lobbyId) {
       throw new HttpError(400, 'lobbyId is required.');
     }
@@ -160,11 +198,19 @@ export default async function handler(req: any, res: any) {
     const isMember = memberSnap.exists;
     const isPastExpiry = lobby.expiresAt && lobby.expiresAt.toMillis() <= Date.now();
 
+    const cardCheckEndsMs = lobby.cardCheckEndsAt?.toMillis?.();
+    const cardCheckOver = !!cardCheckEndsMs && cardCheckEndsMs <= Date.now();
+
     // The host or an admin can always finish. Otherwise, any member can
-    // trigger it once the event's window has run out — this is the
-    // client-side fallback for Vercel's once-a-day cron (see Phase 6).
-    if (!admin && !isCreator && !(isMember && isPastExpiry)) {
+    // trigger it once the event's window or its Card Check has run out:
+    // the client-side fallback for when no scheduler gets there first.
+    if (!admin && !isCreator && !(isMember && (isPastExpiry || cardCheckOver))) {
       throw new HttpError(403, 'Only the host can finish this event.');
+    }
+
+    if (lobby.status === 'live' && !cardCheckEndsMs && !lock && !isPastExpiry) {
+      const cardCheck = await openCardCheck(lobbyId);
+      if (cardCheck) return res.status(200).json({ cardCheck });
     }
 
     const result = await finishLobby(lobbyId);
