@@ -335,7 +335,9 @@ export interface PublishedResults {
 }
 
 export interface EventSettings {
-  dateLabel: string; 
+  dateLabel?: string;            // old hand-typed badge text; no longer shown
+  motivationLines?: string[];    // rotate under the countdown; unset = the starter lines
+  raisedElsewhere?: number;      // £ raised outside the app, added to the total
   startDate?: string;
   endDate?: string; 
   resultsPublishedAt?: string;  // set by /api/rounds when an admin publishes

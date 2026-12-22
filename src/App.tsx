@@ -5,6 +5,7 @@ import { doc, onSnapshot, DocumentData } from 'firebase/firestore';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
+import { CountdownStrip } from './components/CountdownStrip';
 import { Home } from './pages/Home';
 import { Register } from './pages/Register';
 import { Players } from './pages/Players';
@@ -102,6 +103,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
       <Navbar user={user} userDoc={userDoc} participant={participant} />
       <main className="flex-1 pt-16 pb-20 px-4 md:px-0">
+        <CountdownStrip />
         <AnimatePresence mode="wait">
           <Routes>
             <Route path="/" element={<Home participant={participant} />} />
