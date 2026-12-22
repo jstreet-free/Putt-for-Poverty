@@ -8,7 +8,7 @@ import {
   Upload, FileCheck, ExternalLink, Camera, History, Users, Calendar, Clock, AlertTriangle,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { getMyLobbies } from '../lib/lobbyService';
 import { LOBBIES_ENABLED } from '../lib/features';
 import { HistoryEntry, Lobby } from '../types';
@@ -21,7 +21,23 @@ import { geocodePostcode } from '../lib/geocode';
 export function Register({ user, participant }: { user: any, participant: any }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { hash } = useLocation();
   const [isPaying, setIsPaying] = useState(false);
+
+  // /register#buy-rounds (the "Buy another round" buttons): scroll to the
+  // buy button once the profile has loaded and it exists.
+  useEffect(() => {
+    if (hash !== '#buy-rounds') return;
+    let tries = 0;
+    const id = setInterval(() => {
+      const el = document.getElementById('buy-rounds');
+      if (el || ++tries > 20) {
+        clearInterval(id);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 250);
+    return () => clearInterval(id);
+  }, [hash]);
   const [isSaving, setIsSaving] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
 
@@ -651,6 +667,7 @@ export function Register({ user, participant }: { user: any, participant: any })
                 </p>
               )}
               <button 
+                id="buy-rounds"
                 onClick={handlePayment}
                 disabled={isPaying || isVerifying || !profileComplete}
                 className="w-full bg-orange-500 text-white p-5 rounded-xl font-black text-lg hover:bg-orange-400 transition-all shadow-xl disabled:opacity-50"

@@ -1,11 +1,9 @@
-import { useEffect, useState } from 'react';
 import {
   AlertTriangle, Calendar, Camera, CheckCircle, CreditCard, Eye, Flag, Heart, IdCard,
   MapPin, Scale, ShieldCheck, Trophy, UserCheck,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { EventSettings } from '../types';
-import { DEFAULT_EVENT_SETTINGS, subscribeToEventSettings } from '../lib/eventSettingsService';
+import { useEventSettings } from '../lib/eventPromo';
 import { eventWindow, GRACE_HOURS } from '../lib/roundRules';
 import { PLAYING_ALLOWANCE } from '../lib/eventScoring';
 import { TEE_LABEL } from '../lib/tees';
@@ -28,8 +26,7 @@ function formatDay(day: string) {
 }
 
 export function Rules() {
-  const [settings, setSettings] = useState<EventSettings>(DEFAULT_EVENT_SETTINGS);
-  useEffect(() => subscribeToEventSettings(setSettings), []);
+  const { settings } = useEventSettings();
   const week = eventWindow(settings);
   const allowance = Math.round(PLAYING_ALLOWANCE * 100);
 

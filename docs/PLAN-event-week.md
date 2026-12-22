@@ -190,3 +190,18 @@ Raise these if any are wrong.
 
 - Which courses do they expect players to use? These need loading into the Course List before July.
 - Is the price per credit staying the same?
+
+## After launch: countdown and sign-up push
+
+- **Home hero countdown** ([EventCountdown.tsx](../src/components/EventCountdown.tsx)). The dates are built from Event Settings, and the hand-typed badge text is retired. It follows the stages in [src/lib/eventStage.ts](../src/lib/eventStage.ts):
+  - before: counts down to midnight UK time on day one. Ticking tiles within 30 days, plain "N days to go" further out.
+  - during: "N days left to play".
+  - Grace Period: "Last chance".
+  - closed, then results.
+- **Rotating lines** under the countdown. They start from a starter set, and admins add, edit, delete and reorder them in Event Settings. An empty list shows none.
+- **Live stats:** golfers and clubs come from the participant records. The "£ raised" total counts **card payments only**: `/api/verify-payment` keeps `settings/eventTotals.raisedPence`, plus an admin's "raised elsewhere" amount. Credits given by hand never count as money. It stays hidden while the total is £0.
+- **[CountdownStrip.tsx](../src/components/CountdownStrip.tsx)** appears under the navbar on public pages, except Home and admin. Visitors can close it, and it comes back the next day.
+- **Selling more rounds:**
+  - for signed-in players, the Home button reads "Buy another round · £20" and goes to `/register#buy-rounds`;
+  - My Rounds shows "Think you can beat it?" after a round.
+- **Test dates:** `?testStart=YYYY-MM-DD[&testEnd=…]` on preview and local builds only (`__TEST_DATES_ALLOWED__`, false in Vercel production). It changes what you see, not what the server accepts, and lasts for the rest of the browser tab's session. `?testStart=clear` turns it off.

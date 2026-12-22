@@ -9,6 +9,7 @@ import { useCourses } from '../lib/courses';
 import { CoursePicker, UncheckedBadge } from '../components/lobby/CoursePanels';
 import { subscribeToEventSettings, DEFAULT_EVENT_SETTINGS } from '../lib/eventSettingsService';
 import { isCompleteProfile } from '../lib/profile';
+import { ROUND_PRICE_GBP } from '../lib/eventPromo';
 import { eventWindow, submissionWindowError, validateMarkerName, validateStrokes, MAX_HOLE_STROKES } from '../lib/roundRules';
 import { scoreRound } from '../lib/eventScoring';
 import { TEE_LABEL, eventReadiness, sum, teeForGender, teePars } from '../lib/tees';
@@ -48,7 +49,7 @@ export function EventRounds({ user, userDoc, participant }: { user: any; userDoc
         <div className="bg-emerald-600 text-white rounded-3xl p-5">
           <div className="text-[10px] font-black uppercase tracking-widest opacity-80">Credits left</div>
           <div className="text-4xl font-black">{credits}</div>
-          <Link to="/register" className="text-[10px] font-black uppercase tracking-widest underline opacity-90">Buy another round</Link>
+          <Link to="/register#buy-rounds" className="text-[10px] font-black uppercase tracking-widest underline opacity-90">Buy another round</Link>
         </div>
         <div className="bg-white border-2 border-slate-100 rounded-3xl p-5">
           <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Your tees</div>
@@ -70,6 +71,8 @@ export function EventRounds({ user, userDoc, participant }: { user: any; userDoc
           {justSubmitted && (
             <Notice tone="good">Round submitted. An organiser will check your card; you'll see the result below.</Notice>
           )}
+
+          {open && (justSubmitted || rounds.length > 0) && <PlayAgain credits={credits} />}
 
           {(open || inGrace) && (
             showForm ? (
@@ -388,6 +391,28 @@ const STATUS = {
   approved: { label: 'Approved', icon: CheckCircle, className: 'bg-emerald-50 text-emerald-700' },
   rejected: { label: 'Rejected', icon: XCircle, className: 'bg-rose-50 text-rose-700' },
 } as const;
+
+// After a round: only the best one counts, so another round is another
+// chance, and another £20 for the charity.
+function PlayAgain({ credits }: { credits: number }) {
+  return (
+    <div className="bg-gradient-to-r from-orange-500 to-orange-400 text-white rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+      <div>
+        <p className="text-lg font-black">Think you can beat it?</p>
+        <p className="text-sm font-medium text-orange-50">
+          Only your best round counts, so play again. {credits > 0
+            ? `You've got ${credits} credit${credits === 1 ? '' : 's'} left.`
+            : `Another round is another £${ROUND_PRICE_GBP} for the kids of Nechells.`}
+        </p>
+      </div>
+      {credits === 0 && (
+        <Link to="/register#buy-rounds" className="bg-white text-orange-600 px-5 py-2.5 rounded-full font-black text-sm uppercase hover:bg-orange-50">
+          Buy another round · £{ROUND_PRICE_GBP}
+        </Link>
+      )}
+    </div>
+  );
+}
 
 function RoundCard({ round, course }: { round: Round; course?: Course }) {
   const [open, setOpen] = useState(false);

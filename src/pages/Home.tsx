@@ -1,28 +1,20 @@
 import { motion } from 'motion/react';
-import { Calendar, Heart, ShieldCheck, Trophy, ArrowRight, Layout, UserCheck, CreditCard, Camera } from 'lucide-react';
+import { Calendar, Heart, ShieldCheck, Trophy, ArrowRight, Layout, UserCheck, CreditCard, Camera, FlaskConical } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { Sponsor, EventSettings } from '../types';
+import { Sponsor } from '../types';
 import { PublicAnnouncements } from '../components/PublicAnnouncements';
 import { PublicNeeds } from '../components/PublicNeeds';
 import { NewsletterSignup } from '../components/NewsletterSignup';
-import { subscribeToEventSettings, DEFAULT_EVENT_SETTINGS } from '../lib/eventSettingsService';
-
-// If the event's end date has passed and the admin hasn't set a future date
-// yet, show a generic "coming soon" badge instead of the stale old date.
-function resolveHeroDateLabel(settings: EventSettings): string {
-  if (settings.endDate) {
-    const hasEnded = new Date(settings.endDate).getTime() < Date.now();
-    if (hasEnded) return 'Next event is coming soon';
-  }
-  return settings.dateLabel;
-}
+import { ROUND_PRICE_GBP, useEventSettings, useEventStats } from '../lib/eventPromo';
+import { EventCountdown } from '../components/EventCountdown';
 
 export function Home({ participant }: { participant: any }) {
   const [sponsors, setSponsors] = useState<Sponsor[]>([]);
-  const [eventSettings, setEventSettings] = useState<EventSettings>(DEFAULT_EVENT_SETTINGS);
+  const { settings: eventSettings, testing } = useEventSettings();
+  const stats = useEventStats(eventSettings.raisedElsewhere);
 
   useEffect(() => {
     const q = query(collection(db, 'sponsors'), orderBy('order', 'asc'));
@@ -32,17 +24,11 @@ export function Home({ participant }: { participant: any }) {
     return () => unsub();
   }, []);
 
-  useEffect(() => {
-    const unsub = subscribeToEventSettings(setEventSettings);
-    return () => unsub();
-  }, []);
-
-  const heroDateLabel = resolveHeroDateLabel(eventSettings);
 
   return (
     <div className="space-y-24 pb-24">
       {/* Hero Section */}
-      <section className="relative h-[600px] flex items-center overflow-hidden rounded-3xl mx-4 bg-emerald-900 border-4 border-emerald-800 shadow-2xl">
+      <section className="relative min-h-[600px] flex items-center overflow-hidden rounded-3xl mx-4 bg-emerald-900 border-4 border-emerald-800 shadow-2xl py-14">
         <div className="absolute inset-0 z-0 opacity-40">
           <img 
             src="https://www.pantherrungolfclub.com/images/golf_facts.jpg" 
@@ -52,16 +38,17 @@ export function Home({ participant }: { participant: any }) {
           <div className="absolute inset-0 bg-gradient-to-t from-emerald-950 via-emerald-900/40 to-transparent" />
         </div>
         
-        <div className="relative z-10 max-w-4xl mx-auto px-8 text-white space-y-6">
+        <div className="relative z-10 w-full max-w-6xl mx-auto px-6 md:px-10 text-white grid grid-cols-1 lg:grid-cols-[1fr_1.1fr] gap-10 items-center">
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
-            className="space-y-4"
+            className="space-y-6"
           >
-            <div className="inline-flex items-center gap-2 bg-emerald-500/20 backdrop-blur-md border border-emerald-400/30 px-4 py-2 rounded-full text-emerald-300 font-bold text-sm tracking-widest uppercase">
-              <Calendar size={16} />
-              {heroDateLabel}
-            </div>
+            {testing && (
+              <span className="inline-flex items-center gap-1 bg-amber-400 text-amber-950 text-xs font-black uppercase px-3 py-1 rounded-full">
+                <FlaskConical size={13} /> Test dates (preview only)
+              </span>
+            )}
             <h1 className="text-6xl md:text-8xl font-black tracking-tighter leading-[0.9]">
               PUTT FOR <br />
               <span className="text-emerald-400 italic">POVERTY</span>
@@ -69,24 +56,33 @@ export function Home({ participant }: { participant: any }) {
             <p className="text-xl md:text-2xl text-emerald-100 max-w-2xl font-medium leading-relaxed">
               Play 18 holes at any course during one charity week, supporting <span className="text-white font-bold underline decoration-emerald-400">free@last</span> children's charity.
             </p>
+            <div className="flex flex-wrap gap-4">
+              <Link
+                to={participant ? '/register#buy-rounds' : '/register'}
+                className="bg-orange-500 text-white px-8 py-4 rounded-full font-black text-lg hover:bg-orange-400 transition-all flex items-center gap-2 shadow-xl hover:-translate-y-1"
+              >
+                {!participant ? 'JOIN THE EVENT' : participant.paidRounds > 0 ? `BUY ANOTHER ROUND · £${ROUND_PRICE_GBP}` : `BUY YOUR FIRST ROUND · £${ROUND_PRICE_GBP}`}
+                <ArrowRight size={20} />
+              </Link>
+              <Link to="/players" className="bg-emerald-950/40 backdrop-blur-md border border-emerald-400/30 text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-emerald-800/40 transition-all">
+                PLAYERS
+              </Link>
+            </div>
           </motion.div>
-          
+
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
-            className="flex flex-wrap gap-4"
+            className="bg-emerald-950/50 backdrop-blur-md border border-emerald-400/20 rounded-3xl p-6 md:p-8 shadow-2xl"
           >
-            <Link to="/register" className="bg-white text-emerald-900 px-8 py-4 rounded-full font-black text-lg hover:bg-emerald-50 transition-all flex items-center gap-2 shadow-xl hover:-translate-y-1">
-              {participant ? 'VIEW PROFILE' : 'JOIN THE EVENT'}
-              <ArrowRight size={20} />
-            </Link>
-            <Link to="/players" className="bg-emerald-950/40 backdrop-blur-md border border-emerald-400/30 text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-emerald-800/40 transition-all">
-              PLAYERS
-            </Link>
+            <EventCountdown settings={eventSettings} stats={stats} />
           </motion.div>
         </div>
       </section>
+
+      {/* Latest posts, straight under the countdown */}
+      <PublicAnnouncements />
 
       {/* Stats / Info */}
       <section className="max-w-7xl mx-auto px-4">
@@ -189,8 +185,6 @@ export function Home({ participant }: { participant: any }) {
       {/* Community Needs */}
       <PublicNeeds />
 
-      {/* Latest Updates (Content) */}
-      <PublicAnnouncements />
 
       {/* Newsletter Signup */}
       <NewsletterSignup />

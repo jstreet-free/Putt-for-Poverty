@@ -44,6 +44,10 @@ export default async function handler(req: any, res: any) {
     const paymentRef = db.collection('payments').doc(sessionId);
     const participantRef = db.collection('participants').doc(userId);
     const userRef = db.collection('users').doc(userId);
+    // Running total of real card payments, for the homepage's "£ raised"
+    // (publicly readable, like the rest of settings/). Credits an admin
+    // gives by hand never pass through here, so they don't count as money.
+    const totalsRef = db.collection('settings').doc('eventTotals');
 
     const credited = await db.runTransaction(async (tx) => {
       const [paymentSnap, participantSnap] = await Promise.all([tx.get(paymentRef), tx.get(participantRef)]);
@@ -60,6 +64,13 @@ export default async function handler(req: any, res: any) {
         creditedTo: participantSnap.exists ? 'participant' : 'pending',
         createdAt: now,
       });
+      tx.set(totalsRef, {
+        payments: FieldValue.increment(1),
+        ...(session.currency === 'gbp' && typeof session.amount_total === 'number'
+          ? { raisedPence: FieldValue.increment(session.amount_total) }
+          : {}),
+        updatedAt: now,
+      }, { merge: true });
       if (participantSnap.exists) {
         tx.update(participantRef, {
           paidRounds: FieldValue.increment(1),
