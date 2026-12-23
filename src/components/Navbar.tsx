@@ -1,5 +1,5 @@
 import { auth } from '../lib/firebase';
-import { GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { signOut } from 'firebase/auth';
 import { LogIn, LogOut, Menu, X, Trophy, Map, ScrollText, UserCircle, Settings, Users, History } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -16,20 +16,6 @@ export function Navbar({ user, userDoc, participant }: { user: any, userDoc: any
   const logOnPage = async () => {
     navigate('/login', { state: { from: '/register' } });
   }
-
-  const handleLogin = async () => {
-  const provider = new GoogleAuthProvider();
-  try {
-    await signInWithPopup(auth, provider);
-  } catch (error) {
-    console.error(error);
-    alert(
-      error instanceof Error
-        ? `Sign-in failed: ${error.message}`
-        : 'Sign-in failed. Please try again.'
-    );
-  }
-};
 
   const navItems = [
     ...(LOBBIES_ENABLED ? [{ name: 'Lobbies', path: '/lobbies', icon: Users }] : []),
@@ -168,11 +154,11 @@ export function Navbar({ user, userDoc, participant }: { user: any, userDoc: any
               </div>
             ) : (
               <button
-                onClick={() => { handleLogin(); setIsOpen(false); }}
+                onClick={() => { logOnPage(); setIsOpen(false); }}
                 className="flex items-center gap-3 bg-emerald-600 text-white p-3 rounded-xl font-bold justify-center"
               >
                 <LogIn size={20} />
-                Sign In with Google
+                Join the Event or Sign In
               </button>
             )}
           </motion.div>

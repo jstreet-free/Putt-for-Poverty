@@ -27,7 +27,8 @@ export const SEARCH_RADIUS_M = 1500;
 const REQUEST_TIMEOUT_MS = 20_000;
 
 // Public Overpass servers turn away anonymous scripts, so say who's asking.
-const USER_AGENT = 'PuttForPoverty/1.0 (charity golf course lookup; https://putt-for-poverty.vercel.app)';
+// The main server answers 406 to an agent that includes a web address.
+const USER_AGENT = 'PuttForPoverty/1.0 (charity golf course lookup)';
 
 // One request: the courses the point is inside (listed first, before a
 // "split" marker) and near, each followed by the holes mapped within it.

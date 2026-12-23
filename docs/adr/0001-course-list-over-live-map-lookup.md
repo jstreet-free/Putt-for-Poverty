@@ -6,3 +6,4 @@ The club finder used to ask public OpenStreetMap Overpass servers for the course
 
 - Don't "simplify" this back to looking up the map on every visit. The live lookup is what broke.
 - Vercel's free plan allows 12 functions and `/api` already has 12, so the server-side lookup has to share an existing function.
+- Finding a course uses the **Course Directory**, a static file of every UK course built once from the same map by `scripts/build-uk-courses.ts` (public/uk-golf-courses.json). Searching it never calls the map; only adding the course picked asks the map, once, for its hole pars.

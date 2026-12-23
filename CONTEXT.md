@@ -46,6 +46,10 @@ _Avoid_: court, club, field
 The courses the charity has saved, each checked or added by an admin. A course found from the map is added here once instead of being looked up again.
 _Avoid_: course database, club list
 
+**Course Directory**:
+Every named golf course in the UK, with its town and area but no pars, so a player can find theirs by searching. Picking one adds it to the Course List as an Unchecked Course; it never scores a round itself.
+_Avoid_: course database, UK list
+
 **Unchecked Course**:
 A course a player added to the Course List whose pars an admin hasn't confirmed yet.
 
