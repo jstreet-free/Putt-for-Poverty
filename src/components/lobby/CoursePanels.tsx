@@ -9,6 +9,7 @@ import { setCourseForEveryone, setEventCourse, setPlayerCourse } from '../../lib
 import { ParEditor } from './ParEditor';
 import { geocodePostcode } from '../../lib/geocode';
 import { isValidPostcode } from '../../lib/profile';
+import { DIRECTORY_CREDIT, DirectoryCourse, matchScore, placeLabel, searchDirectory, useCourseDirectory } from '../../lib/courseDirectory';
 import {
   AlertTriangle, CheckCircle, ChevronDown, ChevronUp, Loader2, LocateFixed, MapPin, Plus, Search, ShieldCheck, Users, X,
 } from 'lucide-react';
@@ -56,6 +57,30 @@ function CourseRow({ course, holes, selected, distance, onPick }: {
   );
 }
 
+// A UK course that isn't in the Course List yet: tapping it starts adding it.
+function DirectoryRow({ course, distance, onPick }: { course: DirectoryCourse; distance?: number; onPick: () => void }) {
+  const place = placeLabel(course);
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className="w-full text-left flex items-center justify-between gap-3 p-2.5 rounded-xl border-2 border-dashed border-slate-200 bg-white hover:border-emerald-300"
+    >
+      <div className="min-w-0">
+        <div className="font-black text-slate-800 text-sm flex items-center gap-1.5 min-w-0">
+          <MapPin size={12} className="text-slate-300 shrink-0" />
+          <span className="truncate">{course.name}</span>
+        </div>
+        <div className="text-[10px] font-bold text-slate-400 uppercase truncate">
+          {place || 'UK'}
+          {distance !== undefined && ` · ${formatDistance(distance)} away`}
+        </div>
+      </div>
+      <span className="shrink-0 flex items-center gap-0.5 text-emerald-700 font-black text-[10px] uppercase"><Plus size={12} /> Add</span>
+    </button>
+  );
+}
+
 // Choose a course from the Course List, or add one that isn't there. In
 // eventWeek mode only 18-hole courses are offered, and a course added needs
 // its club's postcode (it may be added from home, after the round).
@@ -71,6 +96,8 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [start, setStart] = useState<DirectoryCourse | null>(null);
+  const directory = useCourseDirectory();
 
   const nearMe = async () => {
     setLocating(true);
@@ -81,19 +108,31 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     const rows = courses
-      .filter((c) => (!eventWeek || c.holes === 18) && (!q || c.name.toLowerCase().includes(q)))
+      .filter((c) => (!eventWeek || c.holes === 18) && (!q || c.name.toLowerCase().includes(q) || matchScore(q, c) > 0))
       .map((c) => ({ course: c, distance: here && c.lat !== undefined && c.lng !== undefined ? distanceM(here, { lat: c.lat, lng: c.lng }) : undefined }));
     if (here) rows.sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
     return rows.slice(0, 6);
   }, [courses, query, here, eventWeek]);
+
+  // Every other UK course, from the directory: picking one adds it to the
+  // Course List first. Only searched once something is typed or located.
+  const more = useMemo(() => {
+    if (query.trim().length < 2 && !here) return [];
+    const listed = new Set(courses.map((c) => c.id));
+    return searchDirectory(directory.courses, query, { near: here, exclude: listed, eventWeek, limit: 8 });
+  }, [directory.courses, courses, query, here, eventWeek]);
+  const searching = query.trim().length >= 2 || here !== null;
+
+  const closeForm = () => { setAdding(false); setStart(null); };
 
   if (adding) {
     return (
       <AddCourseForm
         defaultHoles={holes}
         eventWeek={eventWeek}
-        onCancel={() => setAdding(false)}
-        onAdded={(course) => { setAdding(false); onPick(course); }}
+        start={start ?? undefined}
+        onCancel={closeForm}
+        onAdded={(course) => { closeForm(); onPick(course); }}
       />
     );
   }
@@ -106,7 +145,7 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search courses"
+            placeholder="Search any UK course or town"
             className="w-full bg-white border-2 border-slate-100 rounded-xl p-2.5 pl-8 text-sm font-bold text-slate-800 focus:border-emerald-400 outline-none"
           />
         </div>
@@ -122,14 +161,28 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
       </div>
       {locError && <p className="text-xs font-bold text-rose-600">{locError}</p>}
       {loading && <p className="text-xs font-bold text-slate-400">Loading courses...</p>}
-      {!loading && shown.length === 0 && (
-        <p className="text-xs font-bold text-slate-500">{courses.length === 0 ? 'No courses in the list yet.' : 'No course matches that.'}</p>
+      {!loading && shown.length === 0 && more.length === 0 && !(searching && directory.loading) && (
+        <p className="text-xs font-bold text-slate-500">
+          {searching ? "No UK course matches that. Check the spelling, or add it below." : courses.length === 0 ? 'No courses in the list yet.' : 'No course matches that.'}
+        </p>
       )}
       <div className="space-y-1.5">
         {shown.map(({ course, distance }) => (
           <CourseRow key={course.id} course={course} holes={holes} selected={course.id === selectedId} distance={distance} onPick={() => onPick(course)} />
         ))}
       </div>
+      {searching && directory.loading && (
+        <p className="text-xs font-bold text-slate-400 flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Searching every UK course...</p>
+      )}
+      {more.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1 pt-1">More UK courses</div>
+          {more.map(({ course, distance }) => (
+            <DirectoryRow key={course.id} course={course} distance={distance} onPick={() => { setStart(course); setAdding(true); }} />
+          ))}
+          <p className="text-[9px] font-medium text-slate-300 pl-1">Course names {DIRECTORY_CREDIT}</p>
+        </div>
+      )}
       <button
         type="button"
         onClick={() => setAdding(true)}
@@ -144,21 +197,28 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
 // Adds a course to the list: found on the map (its par filled in where the
 // map has it) or typed in. From a player it's an Unchecked Course, usable
 // straight away.
-export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = false }: {
+//
+// With `start` (a course picked from the UK directory) the name and place
+// are filled in, and the map is asked once for that course's hole pars; a
+// club with several courses on the map offers each of them.
+export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = false, start }: {
   defaultHoles: 9 | 18;
   onCancel: () => void;
   onAdded: (course: Course) => void;
   eventWeek?: boolean;
+  start?: DirectoryCourse;
 }) {
   const { byId } = useCourses();
-  const [mapStatus, setMapStatus] = useState<'idle' | 'working' | 'done' | 'error'>('idle');
+  const [mapStatus, setMapStatus] = useState<'idle' | 'working' | 'done' | 'error'>(start ? 'working' : 'idle');
   const [mapCourses, setMapCourses] = useState<MapCourse[]>([]);
   const [mapError, setMapError] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [holes, setHoles] = useState<9 | 18>(eventWeek ? 18 : defaultHoles);
-  const [postcode, setPostcode] = useState('');
+  const [name, setName] = useState(start?.name ?? '');
+  const [holes, setHoles] = useState<9 | 18>(eventWeek ? 18 : start?.short ? 9 : defaultHoles);
+  const [postcode, setPostcode] = useState(start?.postcode ?? '');
   const [pars, setPars] = useState<number[]>(() => Array.from({ length: 18 }, () => DEFAULT_PAR));
-  const [fromMap, setFromMap] = useState<{ mapId: string; lat?: number; lng?: number; known: number } | null>(null);
+  const [fromMap, setFromMap] = useState<{ mapId: string; lat?: number; lng?: number; known: number } | null>(
+    start ? { mapId: start.id, lat: start.lat, lng: start.lng, known: 0 } : null,
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -171,6 +231,36 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
       onAdded(course);
     }
   }, [pendingId, byId, onAdded]);
+
+  // A directory course: its holes on the map, if anyone has mapped them.
+  useEffect(() => {
+    if (!start) return;
+    let live = true;
+    findMapCoursesNear(start.lat, start.lng)
+      .then((found) => {
+        if (!live) return;
+        const mine = found.filter((c) => c.id === start.id || c.id.startsWith(`${start.id}-`));
+        const listed = mine.length === 1 ? byId.get(mine[0].id) : undefined;
+        if (listed) { onAdded(listed); return; }
+        if (mine.length === 1) {
+          useMapCourse(mine[0]);
+          setMapStatus('idle');
+        } else if (mine.length > 1) {
+          setMapCourses(mine);
+          setMapStatus('done');
+        } else {
+          setMapStatus('idle');
+        }
+      })
+      .catch(() => { if (live) setMapStatus('idle'); }); // the scorecard will do
+    return () => { live = false; };
+    // Once per course picked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start?.id]);
+
+  // A course with a point on the map needs no postcode to place it.
+  const hasPoint = fromMap?.lat !== undefined && fromMap?.lng !== undefined;
+  const needsPostcode = eventWeek && !hasPoint;
 
   const searchMap = async () => {
     setMapStatus('working');
@@ -225,7 +315,20 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
         <button type="button" onClick={onCancel} className="text-slate-300 hover:text-slate-600"><X size={16} /></button>
       </div>
 
-      <button
+      {start && (
+        <div className="bg-emerald-50 rounded-xl p-3 text-xs font-bold text-emerald-800">
+          <div className="font-black">{start.name}</div>
+          <div className="text-[10px] uppercase text-emerald-600">{placeLabel(start) || 'UK'}</div>
+          {mapStatus === 'working' && (
+            <div className="flex items-center gap-1.5 text-emerald-700 mt-1"><Loader2 size={12} className="animate-spin" /> Looking for its holes on the map...</div>
+          )}
+        </div>
+      )}
+      {start && mapStatus === 'done' && mapCourses.length > 1 && (
+        <p className="text-xs font-bold text-slate-600">This club has more than one course. Which did you play?</p>
+      )}
+
+      {!start && <button
         type="button"
         onClick={searchMap}
         disabled={mapStatus === 'working'}
@@ -233,7 +336,7 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
       >
         {mapStatus === 'working' ? <Loader2 size={12} className="animate-spin" /> : <LocateFixed size={12} />}
         {mapStatus === 'working' ? 'Looking on the map...' : 'Find courses around me on the map'}
-      </button>
+      </button>}
       {mapStatus === 'error' && <p className="text-xs font-bold text-rose-600">{mapError} You can type the course in below.</p>}
       {mapStatus === 'done' && mapCourses.length === 0 && <p className="text-xs font-bold text-slate-500">No golf course on the map near you. Type it in below.</p>}
       {mapStatus === 'done' && mapCourses.length > 0 && (
@@ -250,7 +353,7 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
               >
                 <div className="font-black text-slate-800 text-sm truncate">{c.name}</div>
                 <div className="text-[10px] font-bold text-slate-400 uppercase">
-                  {c.inside ? "You're here" : `${formatDistance(c.distanceM)} away`} · {listed ? 'already in the list, tap to use it' : `par for ${shape.known} of ${shape.holes} holes on the map`}
+                  {start ? '' : c.inside ? "You're here · " : `${formatDistance(c.distanceM)} away · `}{listed ? 'already in the list, tap to use it' : `par for ${shape.known} of ${shape.holes} holes on the map`}
                 </div>
               </button>
             );
@@ -269,7 +372,7 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
       </div>
       {eventWeek ? (
         <div className="space-y-1">
-          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">Club postcode</label>
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">Club postcode{needsPostcode ? '' : ' (optional)'}</label>
           <input
             value={postcode}
             onChange={(e) => setPostcode(e.target.value)}
@@ -288,7 +391,10 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
           ))}
         </div>
       )}
-      {fromMap && fromMap.known < holes && (
+      {fromMap && mapStatus !== 'working' && fromMap.known === 0 && (
+        <p className="text-xs font-bold text-amber-700">Set the par for each hole from your scorecard before adding.</p>
+      )}
+      {fromMap && fromMap.known > 0 && fromMap.known < holes && (
         <p className="text-xs font-bold text-amber-700">The map has the par for {fromMap.known} of {holes} holes. Set the others from the scorecard before adding.</p>
       )}
       <ParEditor holes={holes} value={pars.slice(0, holes)} onChange={(next) => setPars((prev) => [...next, ...prev.slice(next.length)])} />
@@ -296,7 +402,9 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
       <button
         type="button"
         onClick={save}
-        disabled={saving || name.trim().length < 3 || (eventWeek && !isValidPostcode(postcode))}
+        disabled={saving || mapStatus === 'working' || name.trim().length < 3
+          || (needsPostcode && !isValidPostcode(postcode))
+          || (postcode.trim() !== '' && !isValidPostcode(postcode))}
         className="w-full flex items-center justify-center gap-2 bg-slate-900 text-white p-3 rounded-xl font-black text-xs uppercase hover:bg-slate-800 disabled:opacity-40"
       >
         {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}

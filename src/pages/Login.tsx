@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { db, auth, storage, ensureUserDoc } from '../lib/firebase';
 import {
-  GoogleAuthProvider,
-  signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
 } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { googleSignInError, prepareGoogleSignIn, signInWithGoogle } from '../lib/googleSignIn';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -34,6 +33,9 @@ export function Login({ user }: { user: any }) {
   const [resetMessage, setResetMessage] = useState<string | null>(null);
 
   const redirectTo = (location.state as { from?: string })?.from || '/register';
+
+  // Ready before the click, so the browser doesn't block the Google window.
+  useEffect(() => { prepareGoogleSignIn(); }, []);
 
   useEffect(() => {
     if (user) {
@@ -68,14 +70,13 @@ export function Login({ user }: { user: any }) {
   const handleGoogleSignIn = async () => {
     resetError();
     setIsSubmitting(true);
-    const provider = new GoogleAuthProvider();
     try {
-      const cred = await signInWithPopup(auth, provider);
+      const cred = await signInWithGoogle();
       await ensureUserDoc(cred.user);
       navigate(redirectTo, { replace: true });
     } catch (err) {
       console.error(err);
-      setError(err instanceof Error ? `Sign-in failed: ${err.message}` : 'Sign-in failed. Please try again.');
+      setError(googleSignInError(err));
     } finally {
       setIsSubmitting(false);
     }
