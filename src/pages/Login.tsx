@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { db, auth, storage, ensureUserDoc } from '../lib/firebase';
 import {
   signInWithEmailAndPassword,
@@ -29,6 +29,11 @@ export function Login({ user }: { user: any }) {
   const [membershipFile, setMembershipFile] = useState<File | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // A Google window is open. The button stays usable meanwhile: if the
+  // player closed the window, Firebase only notices after up to ten
+  // seconds, so pressing again simply opens a new one.
+  const [googleWaiting, setGoogleWaiting] = useState(false);
+  const googleAttempt = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
 
@@ -69,16 +74,24 @@ export function Login({ user }: { user: any }) {
 
   const handleGoogleSignIn = async () => {
     resetError();
-    setIsSubmitting(true);
+    // A new attempt cancels the one before (Firebase allows one window at a
+    // time); the old attempt's failure is then ignored.
+    const attempt = ++googleAttempt.current;
+    setGoogleWaiting(true);
     try {
       const cred = await signInWithGoogle();
+      setIsSubmitting(true);
       await ensureUserDoc(cred.user);
       navigate(redirectTo, { replace: true });
     } catch (err) {
+      if (attempt !== googleAttempt.current) return;
       console.error(err);
       setError(googleSignInError(err));
     } finally {
-      setIsSubmitting(false);
+      if (attempt === googleAttempt.current) {
+        setGoogleWaiting(false);
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -215,6 +228,15 @@ export function Login({ user }: { user: any }) {
             <LogIn size={20} />
             CONTINUE WITH GOOGLE
           </button>
+          {googleWaiting ? (
+            <p className="text-xs font-bold text-slate-500 text-center -mt-2">
+              Finish signing in in the Google window. Closed it by mistake? Press the button again.
+            </p>
+          ) : (
+            <p className="text-xs font-medium text-slate-400 text-center -mt-2">
+              Google window not opening? An ad blocker can stop it: pause yours for this site, or log in with email.
+            </p>
+          )}
 
           <div className="flex items-center gap-4">
             <div className="flex-1 h-px bg-slate-100" />

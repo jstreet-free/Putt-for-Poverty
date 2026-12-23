@@ -42,7 +42,7 @@ export function googleSignInError(err: unknown): string | null {
     case 'auth/user-cancelled':
       return null;
     case 'auth/popup-blocked':
-      return 'Your browser blocked the Google sign-in window. Press Continue with Google again. If it still doesn\'t open, allow pop-ups for this site (the icon at the right of the address bar) or sign in with email below.';
+      return 'The Google sign-in window was blocked. This is usually an ad blocker: pause it for this site (or allow pop-ups for it), then press Continue with Google again. Or log in with email below.';
     case 'auth/network-request-failed':
       return 'Couldn\'t reach Google. Check your connection and try again.';
     case 'auth/unauthorized-domain':
