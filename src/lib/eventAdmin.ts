@@ -92,5 +92,5 @@ export function saveAdminNote(uid: string, text: string) {
     text,
     updatedBy: auth.currentUser?.uid ?? '',
     updatedAt: new Date().toISOString(),
-  });
+  }, { merge: true }); // the same record logs rounds given and taken back (adjustRounds.ts)
 }

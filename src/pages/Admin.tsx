@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, orderBy } from 'firebase/firestore';
+import { roundsBought } from '../lib/adjustRounds';
 import { setUserRole } from '../lib/adminRoles';
 import { AdminCourses } from '../components/admin/AdminCourses';
 import { Participant, Sponsor } from '../types';
@@ -35,6 +36,7 @@ const TABS: { id: AdminTab; label: string; icon: any }[] = [
 export function Admin({ user, participant }: { user: any; participant: any }) {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [participants, setParticipants] = useState<Participant[]>([]);
+  const [givenRounds, setGivenRounds] = useState<Map<string, number>>(new Map());
   const [sponsors, setSponsors] = useState<Sponsor[]>([]);
   const [loading, setLoading] = useState(true);
   const [showSponsorModal, setShowSponsorModal] = useState(false);
@@ -52,7 +54,11 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
       setSponsors(snap.docs.map(d => ({ id: d.id, ...d.data() } as Sponsor)));
     }, (err) => handleFirestoreError(err, OperationType.LIST, 'sponsors'));
 
-    return () => { unsubParts(); unsubSponsors(); };
+    const unsubGiven = onSnapshot(collection(db, 'adminNotes'), (snap) => {
+      setGivenRounds(new Map(snap.docs.map(d => [d.id, Number(d.get('givenRounds')) || 0])));
+    }, (err) => console.error('Could not load given rounds', err));
+
+    return () => { unsubParts(); unsubSponsors(); unsubGiven(); };
   }, []);
 
   const handleToggleAdmin = async (p: Participant) => {
@@ -138,7 +144,7 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
           <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-3">
             <CreditCard className="text-emerald-500" />
             <div>
-              <div className="text-xl font-black">£{(participants.reduce((acc, p) => acc + (p.paidRounds || 0), 0) * 20).toLocaleString()}</div>
+              <div className="text-xl font-black">£{(roundsBought(participants, givenRounds) * 20).toLocaleString()}</div>
               <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Funds Raised</div>
             </div>
           </div>
