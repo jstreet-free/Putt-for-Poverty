@@ -9,6 +9,7 @@ import { setCourseForEveryone, setEventCourse, setPlayerCourse } from '../../lib
 import { ParEditor } from './ParEditor';
 import { geocodePostcode } from '../../lib/geocode';
 import { isValidPostcode } from '../../lib/profile';
+import { holesOfCourse, loadCourseHoles } from '../../lib/courseHoles';
 import { DIRECTORY_CREDIT, DirectoryCourse, matchScore, placeLabel, searchDirectory, useCourseDirectory } from '../../lib/courseDirectory';
 import {
   AlertTriangle, CheckCircle, ChevronDown, ChevronUp, Loader2, LocateFixed, MapPin, Plus, Search, ShieldCheck, Users, X,
@@ -216,8 +217,8 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
   const [holes, setHoles] = useState<9 | 18>(eventWeek ? 18 : start?.short ? 9 : defaultHoles);
   const [postcode, setPostcode] = useState(start?.postcode ?? '');
   const [pars, setPars] = useState<number[]>(() => Array.from({ length: 18 }, () => DEFAULT_PAR));
-  const [fromMap, setFromMap] = useState<{ mapId: string; lat?: number; lng?: number; known: number } | null>(
-    start ? { mapId: start.id, lat: start.lat, lng: start.lng, known: 0 } : null,
+  const [fromMap, setFromMap] = useState<{ mapId: string; lat?: number; lng?: number; known: number; missing: number[] } | null>(
+    start ? { mapId: start.id, lat: start.lat, lng: start.lng, known: 0, missing: [] } : null,
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -236,7 +237,10 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
   useEffect(() => {
     if (!start) return;
     let live = true;
-    findMapCoursesNear(start.lat, start.lng)
+    // The holes shipped with the directory; the live map only if they're not there.
+    loadCourseHoles()
+      .then((all) => holesOfCourse(all, start), () => [])
+      .then((known) => (known.length > 0 ? known : findMapCoursesNear(start.lat, start.lng)))
       .then((found) => {
         if (!live) return;
         const mine = found.filter((c) => c.id === start.id || c.id.startsWith(`${start.id}-`));
@@ -278,9 +282,13 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
   const useMapCourse = (c: MapCourse) => {
     const shape = mapCourseShape(c.holePars);
     setName(c.name);
-    setHoles(eventWeek ? 18 : shape.holes);
+    const holeCount = eventWeek ? 18 : shape.holes;
+    setHoles(holeCount);
     setPars(Array.from({ length: 18 }, (_, i) => shape.pars[i] ?? DEFAULT_PAR));
-    setFromMap({ mapId: c.id, lat: c.lat, lng: c.lng, known: shape.known });
+    setFromMap({
+      mapId: c.id, lat: c.lat, lng: c.lng, known: shape.known,
+      missing: Array.from({ length: holeCount }, (_, i) => i + 1).filter((h) => !shape.pars[h - 1]),
+    });
   };
 
   const save = async () => {
@@ -320,7 +328,7 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
           <div className="font-black">{start.name}</div>
           <div className="text-[10px] uppercase text-emerald-600">{placeLabel(start) || 'UK'}</div>
           {mapStatus === 'working' && (
-            <div className="flex items-center gap-1.5 text-emerald-700 mt-1"><Loader2 size={12} className="animate-spin" /> Looking for its holes on the map...</div>
+            <div className="flex items-center gap-1.5 text-emerald-700 mt-1"><Loader2 size={12} className="animate-spin" /> Looking up its holes...</div>
           )}
         </div>
       )}
@@ -394,8 +402,13 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
       {fromMap && mapStatus !== 'working' && fromMap.known === 0 && (
         <p className="text-xs font-bold text-amber-700">Set the par for each hole from your scorecard before adding.</p>
       )}
-      {fromMap && fromMap.known > 0 && fromMap.known < holes && (
-        <p className="text-xs font-bold text-amber-700">The map has the par for {fromMap.known} of {holes} holes. Set the others from the scorecard before adding.</p>
+      {fromMap && fromMap.known > 0 && fromMap.missing.length > 0 && (
+        <p className="text-xs font-bold text-amber-700">
+          The map has no par for {fromMap.missing.length === 1 ? 'hole' : 'holes'} {fromMap.missing.join(', ')}. Set {fromMap.missing.length === 1 ? 'it' : 'them'} from your scorecard, and check the rest.
+        </p>
+      )}
+      {fromMap && fromMap.known > 0 && fromMap.missing.length === 0 && (
+        <p className="text-xs font-bold text-emerald-700">Pars filled in from the map. Check them against your scorecard.</p>
       )}
       <ParEditor holes={holes} value={pars.slice(0, holes)} onChange={(next) => setPars((prev) => [...next, ...prev.slice(next.length)])} />
       {error && <p className="text-xs font-bold text-rose-600">{error}</p>}

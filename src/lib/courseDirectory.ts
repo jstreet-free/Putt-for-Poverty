@@ -5,7 +5,8 @@ import { distanceM } from './courseMath';
 // OpenStreetMap, shipped as a static file (public/uk-golf-courses.json, built
 // by scripts/build-uk-courses.ts). It only helps players *find* a course:
 // picking one adds it to the Course List, which is still where every par
-// comes from (docs/adr/0001). It has names and places, never pars.
+// comes from (docs/adr/0001). It has names and
+// places; the pars to start from are in lib/courseHoles.ts.
 
 export interface DirectoryCourse {
   id: string;        // the same id a map course gets in the Course List, e.g. osm-way-123

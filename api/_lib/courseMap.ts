@@ -16,6 +16,8 @@ export interface MapCourse {
   lat?: number;
   lng?: number;
   holePars: Record<number, number>; // hole number -> par, only holes the map has a par for
+  menSi: Record<number, number>;    // hole number -> Stroke Index, where the map has one
+  womenSi: Record<number, number>;
 }
 
 // The main Overpass instance is often busy; the mirror serves the same data.
@@ -88,25 +90,55 @@ function slug(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 }
 
-// A hole's `ref` may cover two holes ("1;10" on a 9-hole course played
-// twice) and its `par` may list several tees ("4;5") — the first is used.
-// A hole line that strays into a neighbouring course gets picked up by that
-// course too, so when two holes claim the same number, the one nearer the
-// course's centre wins.
-function holeParsOf(holes: any[], centre?: { lat: number; lon: number }): Record<number, number> {
-  const best = new Map<number, { par: number; dist: number }>();
+interface HoleData {
+  holePars: Record<number, number>;
+  menSi: Record<number, number>;
+  womenSi: Record<number, number>;
+}
+
+// This many hole numbers claimed twice means two courses, not a stray hole.
+const MIXED_COURSES = 3;
+
+const parts = (value?: string) => String(value ?? '').split(/[;,/]/).map((p) => parseInt(p.trim(), 10));
+const inRange = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+
+// A hole's `ref` may cover two holes ("1;10" or "1/10" on a 9-hole course
+// played twice), with a stroke index for each ("9 / 10"), and its `par` may
+// list several tees ("4;5") — the first is used. A hole line that strays
+// into a neighbouring course gets picked up by that course too, so when two
+// holes claim the same number, the one nearer the course's centre wins. But
+// when many numbers are claimed twice the area holds two unlabelled courses,
+// and a number they disagree on is left out rather than guessed.
+function holeDataOf(holes: any[], centre?: { lat: number; lon: number }): HoleData {
+  interface Claim { dist: number; par?: number; men?: number; women?: number }
+  const claims = new Map<number, Claim[]>();
   for (const hole of holes) {
-    const par = parseInt(String(hole.tags.par ?? ''), 10);
-    if (!Number.isInteger(par) || par < MIN_PAR || par > MAX_PAR) continue;
+    const t = hole.tags;
+    const refs = parts(t.ref);
+    const par = parts(t.par)[0];
+    const men = parts(t['handicap:men'] ?? t['handicap:yellow'] ?? t.handicap);
+    const women = parts(t['handicap:women'] ?? t['handicap:red']);
+    const si = (list: number[], i: number) => (list.length === refs.length && inRange(list[i], 1, 18) ? list[i] : undefined);
     const dist = hole.center && centre ? distanceM(hole.center, centre) : 0;
-    for (const part of String(hole.tags.ref ?? '').split(';')) {
-      const ref = parseInt(part.trim(), 10);
-      if (!Number.isInteger(ref) || ref < 1 || ref > 36) continue;
-      const prev = best.get(ref);
-      if (!prev || dist < prev.dist) best.set(ref, { par, dist });
-    }
+    refs.forEach((ref, i) => {
+      if (!inRange(ref, 1, 36)) return;
+      claims.set(ref, [...(claims.get(ref) || []), {
+        dist, par: inRange(par, MIN_PAR, MAX_PAR) ? par : undefined, men: si(men, i), women: si(women, i),
+      }]);
+    });
   }
-  return Object.fromEntries([...best].map(([ref, v]) => [ref, v.par]));
+
+  const mixed = [...claims.values()].filter((c) => c.length > 1).length >= MIXED_COURSES;
+  const pick = (field: 'par' | 'men' | 'women') => {
+    const out: Record<number, number> = {};
+    for (const [ref, list] of claims) {
+      const known = list.filter((c) => c[field] !== undefined).sort((a, b) => a.dist - b.dist);
+      if (known.length === 0 || (mixed && known.some((c) => c[field] !== known[0][field]))) continue;
+      out[ref] = known[0][field]!;
+    }
+    return out;
+  };
+  return { holePars: pick('par'), menSi: pick('men'), womenSi: pick('women') };
 }
 
 export function parseCourses(elements: any[], lat: number, lng: number): MapCourse[] {
@@ -137,14 +169,17 @@ export function parseCourses(elements: any[], lat: number, lng: number): MapCour
     // One area can hold several courses (e.g. a 54-hole resort), told apart
     // by the holes' golf:course:name. With fewer than two, it's one course.
     const groups = new Map<string, any[]>();
+    const labels = new Map<string, string>(); // "East" and "east" are one course
     for (const hole of venue.holes) {
-      const sub = String(hole.tags['golf:course:name'] || '').trim();
+      const label = String(hole.tags['golf:course:name'] || '').trim();
+      if (!labels.has(slug(label))) labels.set(slug(label), label);
+      const sub = labels.get(slug(label))!;
       groups.set(sub, [...(groups.get(sub) || []), hole]);
     }
     const named = [...groups.keys()].filter(Boolean);
 
     if (named.length < 2) {
-      courses.push({ id: `osm-${venue.key}`, name: venueName, ...base, holePars: holeParsOf(venue.holes, venue.center) });
+      courses.push({ id: `osm-${venue.key}`, name: venueName, ...base, ...holeDataOf(venue.holes, venue.center) });
       continue;
     }
     for (const sub of named) {
@@ -152,14 +187,14 @@ export function parseCourses(elements: any[], lat: number, lng: number): MapCour
         id: `osm-${venue.key}-${slug(sub)}`,
         name: sub.toLowerCase().includes(venueName.toLowerCase()) ? sub : `${venueName} — ${sub}`,
         ...base,
-        holePars: holeParsOf(groups.get(sub)!, venue.center),
+        ...holeDataOf(groups.get(sub)!, venue.center),
       });
     }
     // Unlabelled holes alongside labelled courses only count as a course of
     // their own if there are enough of them to be one.
     const unnamed = groups.get('') || [];
     if (unnamed.length >= 9) {
-      courses.push({ id: `osm-${venue.key}`, name: venueName, ...base, holePars: holeParsOf(unnamed, venue.center) });
+      courses.push({ id: `osm-${venue.key}`, name: venueName, ...base, ...holeDataOf(unnamed, venue.center) });
     }
   }
 

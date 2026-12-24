@@ -1,7 +1,9 @@
 // Builds public/uk-golf-courses.json: every named golf course in the UK, so
 // players can find theirs in the course search (src/lib/courseDirectory.ts).
 //
-//   npx tsx scripts/build-uk-courses.ts
+//   npx tsx scripts/build-uk-courses.ts && npx tsx scripts/build-uk-course-holes.ts
+//
+// (The second script adds the holes for the courses listed here.)
 //
 // Run it again now and then to pick up new courses; commit the result. The
 // app never calls these services itself (docs/adr/0001): the file is static.
@@ -15,17 +17,10 @@
 // course search credits it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { OsmElement, UK, USER_AGENT, overpass } from './overpass';
 
-const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-];
-// No web address in it: the main Overpass server answers 406 to one that has.
-const USER_AGENT = 'PuttForPoverty/1.0 (charity golf course list build)';
 const OUT = path.join(import.meta.dirname, '..', 'public', 'uk-golf-courses.json');
 
-const UK = 'area["ISO3166-1"="GB"][admin_level=2]->.uk;';
 const COURSES_QUERY = `[out:json][timeout:180];${UK}(way["leisure"="golf_course"](area.uk);relation["leisure"="golf_course"](area.uk););out tags center;`;
 const PLACES_QUERY = `[out:json][timeout:180];${UK}node["place"~"^(city|town|village|suburb)$"]["name"](area.uk);out qt;`;
 
@@ -35,35 +30,6 @@ const NOT_A_COURSE_NAME = /driving range|footgolf|foot golf|pitch (and|&|n) putt
 // Fewer than 18 holes, so never an Event Week course.
 const SHORT_TAGS = new Set(['3_hole', '4_hole', '5_hole', '6_hole', '9_hole', '12_hole']);
 const SHORT_NAME = /\b(9|nine|six|6)[- ]hole|\bpar[- ]?3\b|\bpar three\b/i;
-
-interface OsmElement {
-  type: string;
-  id: number;
-  lat?: number;
-  lon?: number;
-  center?: { lat: number; lon: number };
-  tags?: Record<string, string>;
-}
-
-async function overpass(query: string): Promise<OsmElement[]> {
-  for (const endpoint of OVERPASS) {
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'User-Agent': USER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ data: query }).toString(),
-        signal: AbortSignal.timeout(300_000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      if (!Array.isArray(json?.elements) || /error|timed out/i.test(json.remark || '')) throw new Error(json?.remark || 'no elements');
-      return json.elements;
-    } catch (err) {
-      console.warn(`Overpass ${endpoint} failed:`, (err as Error).message);
-    }
-  }
-  throw new Error('Every Overpass server failed. Try again in a few minutes.');
-}
 
 // The council area of the postcode nearest each point, 100 at a time.
 async function councilAreas(points: { lat: number; lon: number }[]): Promise<(string | null)[]> {
