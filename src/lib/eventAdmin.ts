@@ -7,6 +7,7 @@ import { ScoredRound, scoreRound } from './eventScoring';
 import { FlagContext, RoundFlag, roundFlags } from './roundFlags';
 import { eventReadiness } from './tees';
 import { Ranking, buildRanking } from './results';
+import { pinnedRoundIds } from './pinnedRounds';
 
 // Everything the admin Event Week tab works from, live: every round, every
 // user and participant, the Course List. Admins can read all of it
@@ -26,6 +27,7 @@ export interface EventAdminData {
   users: Map<string, AppUser>;
   participants: Map<string, Participant>;
   courses: Map<string, Course>;
+  pinnedRounds: Set<string>;  // round ids kept on the Rounds map by an admin
   ranking: Ranking;           // everyone, verified or not, as admins see it
 }
 
@@ -43,6 +45,8 @@ export function useEventAdminData(): EventAdminData {
   const rounds = useCollection<Round>('rounds');
   const users = useCollection<AppUser>('users');
   const participants = useCollection<Participant>('participants');
+  const notes = useCollection<{ id: string; pinnedRounds?: string[] }>('adminNotes');
+  const pinnedRounds = useMemo(() => pinnedRoundIds(notes.items), [notes.items]);
   const { byId: courses, loading: coursesLoading } = useCourses();
 
   return useMemo(() => {
@@ -75,9 +79,10 @@ export function useEventAdminData(): EventAdminData {
       users: userMap,
       participants: new Map(participants.items.map((p) => [p.id, p])),
       courses,
+      pinnedRounds,
       ranking: buildRanking({ rounds: rounds.items, players: userMap, courses, verifiedOnly: false }),
     };
-  }, [rounds.items, users.items, participants.items, courses, rounds.loading, users.loading, participants.loading, coursesLoading]);
+  }, [rounds.items, users.items, participants.items, courses, pinnedRounds, rounds.loading, users.loading, participants.loading, coursesLoading]);
 }
 
 // An admin's free-text note about a player (adminNotes/{uid}, admin only).
@@ -92,5 +97,5 @@ export function saveAdminNote(uid: string, text: string) {
     text,
     updatedBy: auth.currentUser?.uid ?? '',
     updatedAt: new Date().toISOString(),
-  }, { merge: true }); // the same record logs rounds given and taken back (adjustRounds.ts)
+  }, { merge: true }); // the same record holds given rounds (adjustRounds.ts) and pinned ones (pinnedRounds.ts)
 }

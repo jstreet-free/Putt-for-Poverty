@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle, ClipboardCheck, Clock, Loader2, Map as MapIcon, Megaphone, ShieldCheck, Trophy, Undo2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle, ClipboardCheck, Clock, Loader2, Map as MapIcon, MapPin, Megaphone, ShieldCheck, Trophy, Undo2 } from 'lucide-react';
 import { useEventAdminData, EventAdminData } from '../../lib/eventAdmin';
 import { buildRanking } from '../../lib/results';
 import { verificationStatus } from '../../lib/profile';
@@ -10,19 +10,23 @@ import { EventSettings } from '../../types';
 import { RoundReview } from './RoundReview';
 import { PlayerPanel, Avatar } from './PlayerPanel';
 import { ClubMap, clubPins } from './ClubMap';
+import { RoundsMap } from './RoundsMap';
 
 // The admin Event Week area (CONTEXT.md: Event Week, Ranking, Published
 // Results). Everything is worked out here from live rounds, users and
 // courses; points are never stored, and buildRanking is the same function
 // /api/rounds runs when an admin publishes.
 
-type View = 'queue' | 'ranking' | 'players' | 'publish';
+type View = 'queue' | 'map' | 'ranking' | 'players' | 'publish';
 
 export function AdminEventWeek() {
   const data = useEventAdminData();
   const [view, setView] = useState<View>('queue');
   const [openPlayer, setOpenPlayer] = useState<string | null>(null);
+  const [openRound, setOpenRound] = useState<string | undefined>();
+  const [mapRound, setMapRound] = useState<string | null>(null);
   const [settings, setSettings] = useState<EventSettings>(DEFAULT_EVENT_SETTINGS);
+  const showOnMap = (roundId: string | null) => { setOpenPlayer(null); setOpenRound(undefined); setMapRound(roundId); setView('map'); };
   useEffect(() => subscribeToEventSettings(setSettings), []);
 
   const waiting = data.rounds.filter((r) => r.round.status === 'submitted');
@@ -30,6 +34,7 @@ export function AdminEventWeek() {
 
   const views: { id: View; label: string; icon: any; count?: number }[] = [
     { id: 'queue', label: 'Approval queue', icon: ClipboardCheck, count: waiting.length },
+    { id: 'map', label: 'Rounds map', icon: MapPin },
     { id: 'ranking', label: 'Ranking', icon: Trophy },
     { id: 'players', label: 'Players & clubs', icon: MapIcon, count: pendingPlayers.length },
     { id: 'publish', label: 'Publish results', icon: Megaphone },
@@ -57,7 +62,7 @@ export function AdminEventWeek() {
         {views.map((v) => (
           <button
             key={v.id}
-            onClick={() => setView(v.id)}
+            onClick={() => { setMapRound(null); setView(v.id); }}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-tight transition-colors ${
               view === v.id ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border-2 border-slate-100 hover:bg-slate-50'
             }`}
@@ -74,14 +79,15 @@ export function AdminEventWeek() {
         </div>
       ) : (
         <>
-          {view === 'queue' && <Queue data={data} onOpenPlayer={setOpenPlayer} />}
+          {view === 'queue' && <Queue data={data} onOpenPlayer={setOpenPlayer} onShowOnMap={showOnMap} />}
+          {view === 'map' && <RoundsMap key={mapRound ?? 'all'} data={data} focusRoundId={mapRound} onOpenPlayer={(uid, roundId) => { setOpenRound(roundId); setOpenPlayer(uid); }} />}
           {view === 'ranking' && <RankingView data={data} onOpenPlayer={setOpenPlayer} />}
           {view === 'players' && <PlayersView data={data} onOpenPlayer={setOpenPlayer} />}
           {view === 'publish' && <PublishView data={data} settings={settings} onOpenPlayer={setOpenPlayer} />}
         </>
       )}
 
-      {openPlayer && <PlayerPanel uid={openPlayer} data={data} onClose={() => setOpenPlayer(null)} onOpenPlayer={setOpenPlayer} />}
+      {openPlayer && <PlayerPanel key={openPlayer} uid={openPlayer} data={data} openRoundId={openRound} onClose={() => { setOpenPlayer(null); setOpenRound(undefined); }} onShowOnMap={showOnMap} />}
     </div>
   );
 }
@@ -109,7 +115,11 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: 'am
 
 // ---------------------------------------------------------------------------
 
-function Queue({ data, onOpenPlayer }: { data: EventAdminData; onOpenPlayer: (uid: string) => void }) {
+function Queue({ data, onOpenPlayer, onShowOnMap }: {
+  data: EventAdminData;
+  onOpenPlayer: (uid: string) => void;
+  onShowOnMap: (roundId: string | null) => void;
+}) {
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const queue = useMemo(
     () => data.rounds
@@ -121,7 +131,7 @@ function Queue({ data, onOpenPlayer }: { data: EventAdminData; onOpenPlayer: (ui
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <p className="text-sm font-bold text-slate-500">Flagged rounds first, then oldest first.</p>
+        <p className="text-sm font-bold text-slate-500">Flagged rounds first, then oldest first. Once decided, a player's best round stays on the <button type="button" onClick={() => onShowOnMap(null)} className="text-blue-600 hover:underline">Rounds map</button>.</p>
         <label className="flex items-center gap-2 text-xs font-black uppercase text-slate-500">
           <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} /> Flagged only
         </label>
@@ -131,7 +141,7 @@ function Queue({ data, onOpenPlayer }: { data: EventAdminData; onOpenPlayer: (ui
           <CheckCircle size={28} className="text-emerald-500" /> Nothing waiting for a check.
         </div>
       ) : (
-        queue.map((r) => <RoundReview key={r.round.id} reviewed={r} onOpenPlayer={onOpenPlayer} />)
+        queue.map((r) => <RoundReview key={r.round.id} reviewed={r} onOpenPlayer={onOpenPlayer} onShowOnMap={onShowOnMap} />)
       )}
     </div>
   );

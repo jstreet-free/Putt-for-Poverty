@@ -6,18 +6,19 @@ import { AppUser } from '../../types';
 import { rejectPlayer, verifyPlayer } from '../../lib/verification';
 import { VerificationBox } from './VerificationBox';
 import { AdjustRounds } from './AdjustRounds';
-import { RoundReview } from './RoundReview';
+import { RoundHistory } from './RoundHistory';
 import { ClubMap, clubPins } from './ClubMap';
 
 // Everything an admin needs about one Player, opened from their avatar or
 // name in the Participants or Event Week tab. Data is live, so a verify or a round
 // decision shows here straight away.
 
-export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
+export function PlayerPanel({ uid, data, onClose, onShowOnMap, openRoundId }: {
   uid: string;
   data: EventAdminData;
   onClose: () => void;
-  onOpenPlayer: (uid: string) => void;
+  onShowOnMap?: (roundId: string) => void;
+  openRoundId?: string; // a round to show opened in the history
 }) {
   const participant = data.participants.get(uid);
   // A participant record can outlive its account; show what there is.
@@ -116,6 +117,8 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
           </div>
         </section>
 
+        <RoundHistory rounds={rounds} pinned={data.pinnedRounds} bestRoundId={data.ranking.rows.find((row) => row.userId === uid)?.bestRoundId} openRoundId={openRoundId} onShowOnMap={onShowOnMap} />
+
         {pins.length > 0 ? (
           <ClubMap pins={pins} height={220} />
         ) : (
@@ -137,12 +140,6 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
 
         <AdminNote uid={uid} />
 
-        {/* Rounds */}
-        <section className="space-y-3">
-          <h4 className="text-xs font-black text-slate-500 uppercase tracking-widest">Rounds ({rounds.length})</h4>
-          {rounds.length === 0 && <p className="text-sm font-bold text-slate-400">No rounds submitted.</p>}
-          {rounds.map((r) => <RoundReview key={r.round.id} reviewed={r} onOpenPlayer={(id) => id !== uid && onOpenPlayer(id)} />)}
-        </section>
       </motion.aside>
     </div>
   );

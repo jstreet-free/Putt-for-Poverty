@@ -10,7 +10,7 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
-    "test:emulator": "firebase emulators:exec --only firestore --project demo-putt \"node --test test/firestore-rules.test.mjs && tsx --test --test-concurrency=1 test/rounds.emulator.ts test/adjustRounds.emulator.ts\""
+    "test:emulator": "firebase emulators:exec --only firestore --project demo-putt \"node --test test/firestore-rules.test.mjs && tsx --test --test-concurrency=1 test/rounds.emulator.ts test/adjustRounds.emulator.ts test/pinnedRounds.emulator.ts\""
   },
   "dependencies": {
     "@google/genai": "^1.29.0",

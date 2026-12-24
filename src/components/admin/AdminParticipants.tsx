@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Loader2, Search, Users } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Loader2, Search, Users } from 'lucide-react';
 import { EventAdminData, useEventAdminData } from '../../lib/eventAdmin';
 import { PersonRow, personRows, searchPeople } from '../../lib/participantList';
 import { Avatar, PlayerPanel } from './PlayerPanel';
+import { RoundsMap } from './RoundsMap';
 
 // Admin > Participants: find anyone by name or email, then open their
 // profile to see everything about them and add or take back rounds.
@@ -24,8 +25,32 @@ export function ParticipantsView({ data }: { data: EventAdminData }) {
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<string | null>(null);
+  const [mapRound, setMapRound] = useState<string | null>(null); // shown on the map instead of the list
   const everyone = useMemo(() => personRows(data.users, data.participants), [data.users, data.participants]);
   const found = useMemo(() => searchPeople(everyone, query), [everyone, query]);
+
+  const panel = open && (
+    <PlayerPanel
+      key={open}
+      uid={open}
+      data={data}
+      openRoundId={mapRound ?? undefined}
+      onClose={() => { setOpen(null); setMapRound(null); }}
+      onShowOnMap={(roundId) => { setOpen(null); setMapRound(roundId); }}
+    />
+  );
+  const mapped = mapRound ? data.rounds.find((r) => r.round.id === mapRound) : undefined;
+
+  if (mapped && !open) {
+    return (
+      <div className="space-y-4">
+        <button type="button" onClick={() => setOpen(mapped.round.userId)} className="flex items-center gap-1.5 text-sm font-bold text-blue-600 hover:underline">
+          <ArrowLeft size={16} /> Back to {mapped.round.playerName}'s profile
+        </button>
+        <RoundsMap key={mapRound} data={data} focusRoundId={mapRound} onOpenPlayer={(uid, roundId) => { setMapRound(roundId); setOpen(uid); }} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -33,7 +58,7 @@ export function ParticipantsView({ data }: { data: EventAdminData }) {
         <h2 className="text-2xl font-black text-slate-800 uppercase tracking-tighter flex items-center gap-2">
           <Users size={24} className="text-blue-600" /> Participants
         </h2>
-        <p className="text-slate-500 font-medium text-sm">Open anyone to see their full profile and add or take back rounds.</p>
+        <p className="text-slate-500 font-medium text-sm">Open anyone to see their full profile and round history, and to add or take back rounds.</p>
       </div>
 
       <div className="relative">
@@ -101,7 +126,7 @@ export function ParticipantsView({ data }: { data: EventAdminData }) {
         </>
       )}
 
-      {open && <PlayerPanel key={open} uid={open} data={data} onClose={() => setOpen(null)} onOpenPlayer={setOpen} />}
+      {panel}
     </div>
   );
 }
