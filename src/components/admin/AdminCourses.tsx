@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Course } from '../../types';
 import { deleteCourse, updateCourse, useCourses } from '../../lib/courses';
 import { sumPars, validatePars } from '../../lib/lobbyScoring';
@@ -8,7 +8,8 @@ import { CheckCircle, Flag, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { CourseTees, TEE_KEYS, TEE_LABEL, TeeKey, eventReadiness, teePars, validateTee } from '../../lib/tees';
 import { isValidPostcode, normalisePostcode } from '../../lib/profile';
 import { geocodePostcode } from '../../lib/geocode';
-import { TeeDraft, TeeEditor, draftToTee, isBlankDraft, teeDraft } from './TeeEditor';
+import { TeeDraft, TeeEditor, draftToTee, isBlankDraft, teeDraft, withMapStrokeIndex } from './TeeEditor';
+import { loadCourseHoles } from '../../lib/courseHoles';
 
 // Admin > Courses: the Course List. Players' Unchecked Courses come first;
 // checking one confirms its pars. For the Event Week a course also needs both
@@ -75,6 +76,18 @@ function CourseCard({ course }: { course: Course }) {
   const [busy, setBusy] = useState(false);
   const readiness = eventReadiness(course);
   const [error, setError] = useState<string | null>(null);
+
+  // The map's stroke index, where it has one, saves typing 18 numbers.
+  useEffect(() => {
+    if (!editing) return;
+    let live = true;
+    loadCourseHoles().then((all) => {
+      const known = all.find((h) => h.id === course.id);
+      if (!live || !known) return;
+      setTees((prev) => ({ men: withMapStrokeIndex(prev.men, known.menSi), women: withMapStrokeIndex(prev.women, known.womenSi) }));
+    }).catch(() => {}); // it can still be typed
+    return () => { live = false; };
+  }, [editing, course.id]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);

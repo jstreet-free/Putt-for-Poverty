@@ -47,7 +47,7 @@ The courses the charity has saved, each checked or added by an admin. A course f
 _Avoid_: course database, club list
 
 **Course Directory**:
-Every named golf course in the UK, with its town and area but no pars, so a player can find theirs by searching. Picking one adds it to the Course List as an Unchecked Course; it never scores a round itself.
+Every named golf course in the UK, with its town and area, so a player can find theirs by searching. Where the map knows a course's pars and Stroke Index they are filled in as a starting point, to be checked against the scorecard. Picking one adds it to the Course List as an Unchecked Course; it never scores a round itself.
 _Avoid_: course database, UK list
 
 **Unchecked Course**:

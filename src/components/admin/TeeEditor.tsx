@@ -9,6 +9,7 @@ export interface TeeDraft {
   courseRating: string;
   ownPars: boolean;      // this tee's pars differ from the course's
   pars: number[];
+  siFromMap?: boolean;   // the stroke index was filled in from the map, untouched since
 }
 
 export function teeDraft(tee: TeeData | undefined, coursePars: number[]): TeeDraft {
@@ -22,7 +23,13 @@ export function teeDraft(tee: TeeData | undefined, coursePars: number[]): TeeDra
 }
 
 export function isBlankDraft(d: TeeDraft): boolean {
-  return !d.slope.trim() && !d.courseRating.trim() && d.strokeIndex.every((s) => !s.trim()) && !d.ownPars;
+  return !d.slope.trim() && !d.courseRating.trim() && (d.siFromMap || d.strokeIndex.every((s) => !s.trim())) && !d.ownPars;
+}
+
+// Fills in the map's stroke index, unless there's one already.
+export function withMapStrokeIndex(d: TeeDraft, si: number[] | undefined): TeeDraft {
+  if (!si || d.strokeIndex.some((s) => s.trim())) return d;
+  return { ...d, strokeIndex: si.map(String), siFromMap: true };
 }
 
 // What gets saved; validateTee() decides whether it's right.
@@ -42,7 +49,7 @@ export function TeeEditor({ teeKey, draft, coursePars, onChange }: {
   onChange: (next: TeeDraft) => void;
 }) {
   const setSi = (index: number, value: string) =>
-    onChange({ ...draft, strokeIndex: draft.strokeIndex.map((s, i) => (i === index ? value.replace(/\D/g, '').slice(0, 2) : s)) });
+    onChange({ ...draft, siFromMap: false, strokeIndex: draft.strokeIndex.map((s, i) => (i === index ? value.replace(/\D/g, '').slice(0, 2) : s)) });
   const pars = draft.ownPars ? draft.pars : coursePars;
 
   return (
@@ -79,6 +86,7 @@ export function TeeEditor({ teeKey, draft, coursePars, onChange }: {
 
       <div className="space-y-1">
         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Stroke index (1 = hardest hole)</span>
+        {draft.siFromMap && <p className="text-[11px] font-bold text-amber-700">Filled in from the map. Check it against the scorecard. It's saved once you add the slope and course rating.</p>}
         <div className="grid grid-cols-6 sm:grid-cols-9 gap-1.5">
           {draft.strokeIndex.map((si, i) => (
             <label key={i} className="bg-white border-2 border-slate-100 rounded-lg p-1 text-center">
