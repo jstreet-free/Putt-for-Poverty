@@ -75,8 +75,12 @@ _Avoid_: tournament, lobby, game
 The 48 hours after the Event Week ends when rounds played inside the week can still be submitted.
 
 **Credit**:
-One paid round. A player uses one each time they submit a round.
+One round a player may submit, bought or given. A player uses one each time they submit a round.
 _Avoid_: paid round, ticket, entry
+
+**Given Credit**:
+A Credit an admin adds for a player without a payment. It plays like any other but never counts as money raised. An admin can take back any Credit the player hasn't used.
+_Avoid_: free round, bonus round
 
 **Players List**:
 What players see during the Event Week: who is taking part, in no ranked order, without points.

@@ -630,10 +630,10 @@ export function Register({ user, participant }: { user: any, participant: any })
               <div className="text-5xl font-black">
                 {Math.max(0, (participant?.paidRounds || 0) - (participant?.usedRounds || 0))}
               </div>
-              <p className="text-[10px] font-bold opacity-70">Paid: {participant?.paidRounds || 0} · Used: {participant?.usedRounds || 0}</p>
+              <p className="text-[10px] font-bold opacity-70">Total: {participant?.paidRounds || 0} · Used: {participant?.usedRounds || 0}</p>
               {pendingPaidRounds > 0 && (
                 <p className="text-[10px] font-bold text-emerald-100">
-                  +{pendingPaidRounds} paid, added once an organiser verifies you
+                  +{pendingPaidRounds} waiting, added once an organiser verifies you
                 </p>
               )}
             </div>

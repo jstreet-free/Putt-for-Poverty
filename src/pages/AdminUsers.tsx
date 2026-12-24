@@ -9,6 +9,7 @@ import {
 import { setUserRole } from '../lib/adminRoles';
 import { Verification, verificationStatus, normalisePostcode } from '../lib/profile';
 import { rejectPlayer, verifyPlayer } from '../lib/verification';
+import { AdjustRounds } from '../components/admin/AdjustRounds';
 import { VerificationBox } from '../components/admin/VerificationBox';
 import {
   Search, Users, X, Mail, MapPin, Trophy, FileCheck,
@@ -538,7 +539,7 @@ export function AdminUsers() {
                   <div className="font-bold text-slate-800 font-mono">{selectedUser.cdhNumber || 'Not set'}</div>
                 </div>
                 <div className="bg-slate-50 p-4 rounded-2xl space-y-1">
-                  <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Rounds Paid</div>
+                  <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Rounds Total</div>
                   <div className="font-bold text-slate-800">
                     {selectedUser.paidRounds ?? 0}
                     {(selectedUser.pendingPaidRounds || 0) > 0 && (
@@ -549,6 +550,19 @@ export function AdminUsers() {
                 <div className="bg-slate-50 p-4 rounded-2xl space-y-1">
                   <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Rounds Used</div>
                   <div className="font-bold text-slate-800">{selectedUser.usedRounds ?? 0}</div>
+                </div>
+                <div className="bg-slate-50 p-4 rounded-2xl col-span-2">
+                  <AdjustRounds
+                    key={selectedUser.id}
+                    uid={selectedUser.id}
+                    name={selectedUser.name || selectedUser.email}
+                    unused={selectedUser.isParticipant
+                      ? (selectedUser.paidRounds ?? 0) - (selectedUser.usedRounds ?? 0)
+                      : selectedUser.pendingPaidRounds ?? 0}
+                    onChanged={(n, to) => applyLocally(selectedUser.id, to === 'participant'
+                      ? { paidRounds: (selectedUser.paidRounds ?? 0) + n }
+                      : { pendingPaidRounds: (selectedUser.pendingPaidRounds ?? 0) + n })}
+                  />
                 </div>
               </div>
               )}

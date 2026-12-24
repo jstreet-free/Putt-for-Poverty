@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { EventAdminData, saveAdminNote, useAdminNote } from '../../lib/eventAdmin';
 import { rejectPlayer, verifyPlayer } from '../../lib/verification';
 import { VerificationBox } from './VerificationBox';
+import { AdjustRounds } from './AdjustRounds';
 import { RoundReview } from './RoundReview';
 import { ClubMap, clubPins } from './ClubMap';
 
@@ -111,14 +112,22 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
         </section>
 
         {/* Credits */}
-        <section className="bg-white rounded-3xl border-2 border-slate-100 p-5 flex items-center gap-6">
+        <section className="bg-white rounded-3xl border-2 border-slate-100 p-5 flex flex-wrap items-center gap-6">
           <CreditCard size={22} className="text-blue-600" />
-          <Field label="Credits paid" value={String(paid)} />
+          <Field label="Credits" value={String(paid)} />
           <Field label="Used" value={String(used)} />
           <Field label="Left" value={String(Math.max(0, paid - used))} />
           {!participant && (user.pendingPaidRounds ?? 0) > 0 && (
-            <p className="text-[11px] font-bold text-slate-500">Paid before their profile was complete; moved across when verified.</p>
+            <p className="text-[11px] font-bold text-slate-500">Added before their profile was complete; moved across when verified.</p>
           )}
+          <div className="w-full border-t border-slate-100 pt-4">
+            <AdjustRounds
+              key={uid}
+              uid={uid}
+              name={user.name || user.email}
+              unused={participant ? (participant.paidRounds ?? 0) - used : user.pendingPaidRounds ?? 0}
+            />
+          </div>
         </section>
 
         <AdminNote uid={uid} />
