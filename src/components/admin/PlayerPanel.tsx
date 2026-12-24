@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle, CreditCard, ExternalLink, FileCheck, IdCard, Loader2, Mail, MapPin, Save, StickyNote, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { EventAdminData, saveAdminNote, useAdminNote } from '../../lib/eventAdmin';
+import { AppUser } from '../../types';
 import { rejectPlayer, verifyPlayer } from '../../lib/verification';
 import { VerificationBox } from './VerificationBox';
 import { AdjustRounds } from './AdjustRounds';
@@ -9,7 +10,7 @@ import { RoundReview } from './RoundReview';
 import { ClubMap, clubPins } from './ClubMap';
 
 // Everything an admin needs about one Player, opened from their avatar or
-// name anywhere in the Event Week tab. Data is live, so a verify or a round
+// name in the Participants or Event Week tab. Data is live, so a verify or a round
 // decision shows here straight away.
 
 export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
@@ -18,8 +19,10 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
   onClose: () => void;
   onOpenPlayer: (uid: string) => void;
 }) {
-  const user = data.users.get(uid);
   const participant = data.participants.get(uid);
+  // A participant record can outlive its account; show what there is.
+  const user: AppUser | undefined = data.users.get(uid)
+    ?? (participant && { id: uid, name: participant.name, golfClub: participant.golfClub, handicap: participant.handicap, avatarUrl: participant.avatarUrl });
   const rounds = data.byUser.get(uid) ?? [];
   const [busy, setBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -82,6 +85,8 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
           <Field label="Gender" value={user.gender === 'male' ? 'Male (yellow tees)' : user.gender === 'female' ? 'Female (red tees)' : undefined} />
           <Field label="Handicap Index" value={user.handicap?.toString()} />
           <Field label="CDH Number" value={user.cdhNumber} icon={<IdCard size={12} />} />
+          <Field label="Joined" value={user.createdAt ? new Date(user.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : undefined} />
+          <Field label="Account" value={user.role === 'admin' || participant?.role === 'admin' ? 'Admin' : 'Player'} />
           <div>
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Handicap Proof</p>
             {user.membershipProofUrl ? (
@@ -89,6 +94,25 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
                 <FileCheck size={14} /> Open <ExternalLink size={11} />
               </a>
             ) : <p className="text-sm font-bold text-slate-300">Not uploaded</p>}
+          </div>
+        </section>
+
+        {/* Credits */}
+        <section className="bg-white rounded-3xl border-2 border-slate-100 p-5 flex flex-wrap items-center gap-6">
+          <CreditCard size={22} className="text-blue-600" />
+          <Field label="Credits" value={String(paid)} />
+          <Field label="Used" value={String(used)} />
+          <Field label="Left" value={String(Math.max(0, paid - used))} />
+          {!participant && (user.pendingPaidRounds ?? 0) > 0 && (
+            <p className="text-[11px] font-bold text-slate-500">Added before their profile was complete; moved across when verified.</p>
+          )}
+          <div className="w-full border-t border-slate-100 pt-4">
+            <AdjustRounds
+              key={uid}
+              uid={uid}
+              name={user.name || user.email}
+              unused={participant ? (participant.paidRounds ?? 0) - used : user.pendingPaidRounds ?? 0}
+            />
           </div>
         </section>
 
@@ -109,25 +133,6 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
             onReject={() => rejectReason.trim() && act(() => rejectPlayer(uid, rejectReason))}
           />
           {error && <p className="text-xs font-bold text-red-600 mt-2">{error}</p>}
-        </section>
-
-        {/* Credits */}
-        <section className="bg-white rounded-3xl border-2 border-slate-100 p-5 flex flex-wrap items-center gap-6">
-          <CreditCard size={22} className="text-blue-600" />
-          <Field label="Credits" value={String(paid)} />
-          <Field label="Used" value={String(used)} />
-          <Field label="Left" value={String(Math.max(0, paid - used))} />
-          {!participant && (user.pendingPaidRounds ?? 0) > 0 && (
-            <p className="text-[11px] font-bold text-slate-500">Added before their profile was complete; moved across when verified.</p>
-          )}
-          <div className="w-full border-t border-slate-100 pt-4">
-            <AdjustRounds
-              key={uid}
-              uid={uid}
-              name={user.name || user.email}
-              unused={participant ? (participant.paidRounds ?? 0) - used : user.pendingPaidRounds ?? 0}
-            />
-          </div>
         </section>
 
         <AdminNote uid={uid} />
