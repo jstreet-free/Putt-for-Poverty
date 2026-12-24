@@ -16,14 +16,16 @@ import { AdminAppUsage } from '../components/admin/AdminAppUsage';
 import { AdminContent } from '../components/admin/AdminContent';
 import { AdminNeeds } from '../components/admin/AdminNeeds';
 import { AdminEventWeek } from '../components/admin/AdminEventWeek';
+import { AdminParticipants } from '../components/admin/AdminParticipants';
 import { AdminWarnings } from '../components/admin/AdminWarnings';
 import { AdminEventSettings } from '../components/admin/AdminEventSettings';
 import { LOBBIES_ENABLED } from '../lib/features';
 
-type AdminTab = 'overview' | 'usage' | 'content' | 'needs' | 'week' | 'warnings' | 'event' | 'courses';
+type AdminTab = 'overview' | 'participants' | 'usage' | 'content' | 'needs' | 'week' | 'warnings' | 'event' | 'courses';
 
 const TABS: { id: AdminTab; label: string; icon: any }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'participants', label: 'Participants', icon: Users },
   { id: 'week', label: 'Event Week', icon: Trophy },
   { id: 'usage', label: 'Daily App Usage', icon: Activity },
   { id: 'courses', label: 'Courses', icon: Flag },
@@ -208,6 +210,7 @@ export function Admin({ user, participant }: { user: any; participant: any }) {
         ))}
       </div>
 
+      {activeTab === 'participants' && <AdminParticipants />}
       {activeTab === 'usage' && <AdminAppUsage />}
       {activeTab === 'content' && <AdminContent />}
       {activeTab === 'needs' && <AdminNeeds />}

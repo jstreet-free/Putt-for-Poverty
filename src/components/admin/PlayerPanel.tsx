@@ -2,24 +2,28 @@ import { useEffect, useState } from 'react';
 import { CheckCircle, CreditCard, ExternalLink, FileCheck, IdCard, Loader2, Mail, MapPin, Save, StickyNote, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { EventAdminData, saveAdminNote, useAdminNote } from '../../lib/eventAdmin';
+import { AppUser } from '../../types';
 import { rejectPlayer, verifyPlayer } from '../../lib/verification';
 import { VerificationBox } from './VerificationBox';
 import { AdjustRounds } from './AdjustRounds';
-import { RoundReview } from './RoundReview';
+import { RoundHistory } from './RoundHistory';
 import { ClubMap, clubPins } from './ClubMap';
 
 // Everything an admin needs about one Player, opened from their avatar or
-// name anywhere in the Event Week tab. Data is live, so a verify or a round
+// name in the Participants or Event Week tab. Data is live, so a verify or a round
 // decision shows here straight away.
 
-export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
+export function PlayerPanel({ uid, data, onClose, onShowOnMap, openRoundId }: {
   uid: string;
   data: EventAdminData;
   onClose: () => void;
-  onOpenPlayer: (uid: string) => void;
+  onShowOnMap?: (roundId: string) => void;
+  openRoundId?: string; // a round to show opened in the history
 }) {
-  const user = data.users.get(uid);
   const participant = data.participants.get(uid);
+  // A participant record can outlive its account; show what there is.
+  const user: AppUser | undefined = data.users.get(uid)
+    ?? (participant && { id: uid, name: participant.name, golfClub: participant.golfClub, handicap: participant.handicap, avatarUrl: participant.avatarUrl });
   const rounds = data.byUser.get(uid) ?? [];
   const [busy, setBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -82,6 +86,8 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
           <Field label="Gender" value={user.gender === 'male' ? 'Male (yellow tees)' : user.gender === 'female' ? 'Female (red tees)' : undefined} />
           <Field label="Handicap Index" value={user.handicap?.toString()} />
           <Field label="CDH Number" value={user.cdhNumber} icon={<IdCard size={12} />} />
+          <Field label="Joined" value={user.createdAt ? new Date(user.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : undefined} />
+          <Field label="Account" value={user.role === 'admin' || participant?.role === 'admin' ? 'Admin' : 'Player'} />
           <div>
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Handicap Proof</p>
             {user.membershipProofUrl ? (
@@ -90,25 +96,6 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
               </a>
             ) : <p className="text-sm font-bold text-slate-300">Not uploaded</p>}
           </div>
-        </section>
-
-        {pins.length > 0 ? (
-          <ClubMap pins={pins} height={220} />
-        ) : (
-          <p className="flex items-center gap-1 text-xs font-bold text-slate-400"><MapPin size={13} /> No map pin: the Club Postcode hasn't been placed.</p>
-        )}
-
-        {/* Verification */}
-        <section className="bg-white rounded-3xl border-2 border-slate-100 p-5 -mt-2">
-          <VerificationBox
-            user={user}
-            busy={busy}
-            rejectReason={rejectReason}
-            onRejectReasonChange={setRejectReason}
-            onVerify={() => act(() => verifyPlayer(user))}
-            onReject={() => rejectReason.trim() && act(() => rejectPlayer(uid, rejectReason))}
-          />
-          {error && <p className="text-xs font-bold text-red-600 mt-2">{error}</p>}
         </section>
 
         {/* Credits */}
@@ -130,14 +117,29 @@ export function PlayerPanel({ uid, data, onClose, onOpenPlayer }: {
           </div>
         </section>
 
+        <RoundHistory rounds={rounds} pinned={data.pinnedRounds} bestRoundId={data.ranking.rows.find((row) => row.userId === uid)?.bestRoundId} openRoundId={openRoundId} onShowOnMap={onShowOnMap} />
+
+        {pins.length > 0 ? (
+          <ClubMap pins={pins} height={220} />
+        ) : (
+          <p className="flex items-center gap-1 text-xs font-bold text-slate-400"><MapPin size={13} /> No map pin: the Club Postcode hasn't been placed.</p>
+        )}
+
+        {/* Verification */}
+        <section className="bg-white rounded-3xl border-2 border-slate-100 p-5 -mt-2">
+          <VerificationBox
+            user={user}
+            busy={busy}
+            rejectReason={rejectReason}
+            onRejectReasonChange={setRejectReason}
+            onVerify={() => act(() => verifyPlayer(user))}
+            onReject={() => rejectReason.trim() && act(() => rejectPlayer(uid, rejectReason))}
+          />
+          {error && <p className="text-xs font-bold text-red-600 mt-2">{error}</p>}
+        </section>
+
         <AdminNote uid={uid} />
 
-        {/* Rounds */}
-        <section className="space-y-3">
-          <h4 className="text-xs font-black text-slate-500 uppercase tracking-widest">Rounds ({rounds.length})</h4>
-          {rounds.length === 0 && <p className="text-sm font-bold text-slate-400">No rounds submitted.</p>}
-          {rounds.map((r) => <RoundReview key={r.round.id} reviewed={r} onOpenPlayer={(id) => id !== uid && onOpenPlayer(id)} />)}
-        </section>
       </motion.aside>
     </div>
   );

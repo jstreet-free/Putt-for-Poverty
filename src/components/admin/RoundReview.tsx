@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { AlertTriangle, CheckCircle, Clock, ExternalLink, Image as ImageIcon, Loader2, MapPin, XCircle } from 'lucide-react';
 import { ReviewedRound } from '../../lib/eventAdmin';
 import { reviewRound } from '../../lib/roundsService';
+import { PinRoundButton } from './PinRoundButton';
+import { formatDay, playedAt } from '../../lib/roundsMap';
 import { TEE_LABEL, teePars } from '../../lib/tees';
 import { isValidHandicapIndex } from '../../lib/profile';
 
@@ -15,8 +17,17 @@ export function RoundStatusBadge({ status }: { status: ReviewedRound['round']['s
   return <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-50 text-amber-700"><Clock size={11} /> Waiting</span>;
 }
 
-export function RoundReview({ reviewed, onOpenPlayer }: { reviewed: ReviewedRound; onOpenPlayer?: (uid: string) => void }) {
+// With onShowOnMap, the player's name goes to where the round was played (if
+// that's known) and their profile gets its own link.
+export function RoundReview({ reviewed, onOpenPlayer, onShowOnMap, pinned = false, detailed = false }: {
+  reviewed: ReviewedRound;
+  onOpenPlayer?: (uid: string) => void;
+  onShowOnMap?: (roundId: string) => void;
+  pinned?: boolean;
+  detailed?: boolean; // label everything the player entered, for the round history
+}) {
   const { round, course, scored, flags } = reviewed;
+  const showOnMap = onShowOnMap && playedAt(reviewed) ? () => onShowOnMap(round.id) : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
@@ -47,9 +58,16 @@ export function RoundReview({ reviewed, onOpenPlayer }: { reviewed: ReviewedRoun
     <div className="bg-white rounded-3xl border-2 border-slate-100 shadow-sm p-5 space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
+        {detailed ? (
+          <RoundFacts reviewed={reviewed} onShowOnMap={showOnMap} canMap={!!onShowOnMap} pinned={pinned} />
+        ) : (
         <div className="space-y-0.5">
           <div className="flex items-center gap-2 flex-wrap">
-            {onOpenPlayer ? (
+            {showOnMap ? (
+              <button onClick={showOnMap} title="See where this round was played" className="flex items-center gap-1 font-black text-slate-900 hover:text-blue-600 underline-offset-2 hover:underline">
+                <MapPin size={15} className="text-blue-600" /> {round.playerName}
+              </button>
+            ) : onOpenPlayer ? (
               <button onClick={() => onOpenPlayer(round.userId)} className="font-black text-slate-900 hover:text-blue-600 underline-offset-2 hover:underline">
                 {round.playerName}
               </button>
@@ -58,6 +76,14 @@ export function RoundReview({ reviewed, onOpenPlayer }: { reviewed: ReviewedRoun
             )}
             <RoundStatusBadge status={round.status} />
           </div>
+          {onShowOnMap && (
+            <div className="flex flex-wrap gap-x-3 text-xs font-bold">
+              {showOnMap
+                ? <button onClick={showOnMap} className="text-blue-600 hover:underline">Show on map</button>
+                : <span className="text-slate-500">No map location for this course</span>}
+              {onOpenPlayer && <button onClick={() => onOpenPlayer(round.userId)} className="text-blue-600 hover:underline">Open profile</button>}
+            </div>
+          )}
           <p className="text-xs font-bold text-slate-500">
             {round.courseName} · {round.datePlayed} · {TEE_LABEL[round.tee]}
           </p>
@@ -65,10 +91,13 @@ export function RoundReview({ reviewed, onOpenPlayer }: { reviewed: ReviewedRoun
             Marker: {round.markerName}{round.markerCdh ? ` (CDH ${round.markerCdh})` : ''} · Submitted {new Date(round.submittedAt).toLocaleString()}
           </p>
         </div>
+        )}
+        {!detailed && (
         <div className="text-right">
           <div className="text-3xl font-black text-slate-900 leading-none">{scored ? scored.total : '–'}</div>
           <div className="text-[10px] font-black uppercase text-slate-400">{scored ? 'points' : 'not scorable yet'}</div>
         </div>
+        )}
       </div>
 
       {/* Flags */}
@@ -206,6 +235,43 @@ export function RoundReview({ reviewed, onOpenPlayer }: { reviewed: ReviewedRoun
           )}
           {error && <p className="text-xs font-bold text-red-600">{error}</p>}
         </div>
+      )}
+    </div>
+  );
+}
+
+// Everything the player entered with the round, besides the scores and photos.
+function RoundFacts({ reviewed, onShowOnMap, canMap, pinned }: { reviewed: ReviewedRound; onShowOnMap?: () => void; canMap: boolean; pinned: boolean }) {
+  const { round, course } = reviewed;
+  const facts: [string, string][] = [
+    ['Played at', course?.name ?? round.courseName],
+    ['Date played', formatDay(round.datePlayed)],
+    ['Tees', TEE_LABEL[round.tee]],
+    ['Marked by', round.markerName],
+    ["Marker's CDH number", round.markerCdh || 'Not given'],
+    ['Handicap index', String(round.handicapIndex)],
+    ['Submitted', new Date(round.submittedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })],
+    ...(round.reviewedAt ? [['Last checked', new Date(round.reviewedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })] as [string, string]] : []),
+  ];
+  return (
+    <div className="flex-1 min-w-[220px] space-y-4">
+      <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3">
+        {facts.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-xs font-bold text-slate-500">{label}</dt>
+            <dd className="m-0 text-sm font-bold text-slate-900 break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {onShowOnMap ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={onShowOnMap} className="flex items-center gap-1.5 bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-blue-700">
+            <MapPin size={15} /> Show on map
+          </button>
+          <PinRoundButton userId={round.userId} roundId={round.id} pinned={pinned} />
+        </div>
+      ) : canMap && (
+        <p className="text-xs font-bold text-amber-800">No map location: add the club's postcode to this course under Courses.</p>
       )}
     </div>
   );
