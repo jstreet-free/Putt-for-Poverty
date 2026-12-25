@@ -1,6 +1,6 @@
 # Putt for Poverty
 
-A charity golf site. During one Event Week, players play rounds at their own clubs, buy a credit for each round, and submit their cards; the charity's admins check every round, rank players on their best one, and publish the results when the week is over. Players never see each other's points until then.
+A charity golf site. During one Event Week, players play rounds at their own clubs, buy a credit for each round, and submit their cards; the charity's admins check every round, rank players on their best one, and publish the results when the week is over. During the week two public leaderboards follow the approved rounds: one shows places without points, the other adds up points just for fun.
 
 ## Language
 
@@ -22,7 +22,7 @@ A screenshot from the My England Golf app showing the player's name, club and ha
 _Avoid_: membership proof, membership document
 
 **Verified**:
-A player whose CDH Number and Handicap Proof an admin has checked. Only verified players appear in the Published Results. A player can play and submit rounds before they are verified.
+A player whose CDH Number and Handicap Proof an admin has checked. Only verified players appear in the Published Results. A player can play and submit rounds before they are verified. A handicap index changed afterwards is checked again, and until then rounds played off it carry a Round Flag.
 _Avoid_: approved (for players), confirmed
 
 **Verification Rejection**:
@@ -54,12 +54,15 @@ _Avoid_: course database, UK list
 A course a player added to the Course List whose pars an admin hasn't confirmed yet.
 
 **Event-Ready Course**:
-A checked 18-hole course with both Tees complete. Only rounds on one get Stableford Points.
+A checked 18-hole course with both Tees complete. A round gets Stableford Points once the course is checked and the Tee it was played from is complete.
 _Avoid_: complete course, valid course
 
 **Tee**:
 The set of tee boxes a round is played from, with its own Stroke Index, Slope, Course Rating and, where they differ, pars. In the Event Week men play off yellow and women off red.
 _Avoid_: tee box (for the set), markers
+
+**Suggested Tee**:
+The Slope, Course Rating and Stroke Index a player copied from their scorecard for a course that lacked them. It scores nothing until an admin has checked and saved it.
 
 **Check-in**:
 A player's one-tap record of where and when they were about to tee off, taken from their phone. It is optional evidence linked to a round.
@@ -74,6 +77,10 @@ _Avoid_: tournament, lobby, game
 **Grace Period**:
 The 48 hours after the Event Week ends when rounds played inside the week can still be submitted.
 
+**Test Mode**:
+The time before an admin turns on real payments. No real money can be taken, a bar on every page says so, and test payments are never counted as money raised. Its end date is only a reminder.
+_Avoid_: demo, sandbox
+
 **Credit**:
 One round a player may submit, bought or given. A player uses one each time they submit a round.
 _Avoid_: paid round, ticket, entry
@@ -83,12 +90,27 @@ A Credit an admin adds for a player without a payment. It plays like any other b
 _Avoid_: free round, bonus round
 
 **Players List**:
-What players see during the Event Week: who is taking part, in no ranked order, without points.
-_Avoid_: leaderboard (during the week), standings
+Everyone taking part, in alphabetical order, whether or not they have played.
+_Avoid_: leaderboard
+
+**Leaderboard**:
+The public order of players by Best Round, showing places but never points. It decides the winner. Unverified players appear on it but can't be in the Published Results.
+_Avoid_: main board, standings
+
+**Fun Board**:
+The public list of players by the points of all their Approved Rounds in the event added together. A player's points show to others only from their second Approved Round, because one round's points would be their Best Round. It decides nothing.
+_Avoid_: second leaderboard, total ranking
+
+**Move**:
+What a newly Approved Round changed for a player: the places climbed on the Leaderboard and who they passed. It is shown to them once.
+
+**Badge**:
+A small reward for something a player did, such as five Approved Rounds. Badges stay with the player for good, while the leaderboards start again with each event.
+_Avoid_: achievement, trophy
 
 **Ranking**:
-Every player ordered by their Best Round, with points. Only admins see it during the Event Week.
-_Avoid_: leaderboard, standings
+Every player ordered by their Best Round, with points. Only admins see it during the Event Week; the Leaderboard is the public view of it, without points.
+_Avoid_: standings
 
 **Published Results**:
 The final Ranking of Verified players with an Approved Round, released to everyone by an admin after the Event Week.
@@ -113,6 +135,10 @@ _Avoid_: warning (that is an admin's note about a person), alert
 
 **Approved Round**:
 A round an admin has checked and accepted. Only approved rounds can be a player's Best Round.
+
+**Needs a Fix**:
+A round an admin has sent back to the player with a note, such as a blurry Card Photo. The player corrects it and returns it without using another Credit.
+_Avoid_: rejected, returned
 
 **Rejected Round**:
 A round an admin has refused, with a reason the player sees. The admin decides whether the player gets the credit back.

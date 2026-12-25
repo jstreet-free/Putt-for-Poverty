@@ -64,25 +64,28 @@ interface FirestoreErrorInfo {
   }
 }
 
+// Logs what went wrong. It doesn't throw: callers go on to stop their spinners
+// and show their own message. A failed save is said out loud here, so an admin
+// never thinks something was saved when it wasn't.
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
       emailVerified: auth.currentUser?.emailVerified,
       isAnonymous: auth.currentUser?.isAnonymous,
       tenantId: auth.currentUser?.tenantId,
       providerInfo: auth.currentUser?.providerData?.map(provider => ({
         providerId: provider.providerId,
-        email: provider.email,
       })) || []
     },
     operationType,
     path
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  if (operationType !== OperationType.GET && operationType !== OperationType.LIST) {
+    window.alert("That couldn't be saved. Check your connection and try again.");
+  }
 }
 
 async function testConnection() {

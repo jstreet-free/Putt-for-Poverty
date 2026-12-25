@@ -3,7 +3,7 @@ import { CheckCircle, CreditCard, ExternalLink, FileCheck, IdCard, Loader2, Mail
 import { motion } from 'motion/react';
 import { EventAdminData, saveAdminNote, useAdminNote } from '../../lib/eventAdmin';
 import { AppUser } from '../../types';
-import { rejectPlayer, verifyPlayer } from '../../lib/verification';
+import { acceptHandicap, rejectPlayer, verifyPlayer } from '../../lib/verification';
 import { VerificationBox } from './VerificationBox';
 import { AdjustRounds } from './AdjustRounds';
 import { RoundHistory } from './RoundHistory';
@@ -134,6 +134,7 @@ export function PlayerPanel({ uid, data, onClose, onShowOnMap, openRoundId }: {
             onRejectReasonChange={setRejectReason}
             onVerify={() => act(() => verifyPlayer(user))}
             onReject={() => rejectReason.trim() && act(() => rejectPlayer(uid, rejectReason))}
+            onAcceptHandicap={(h) => act(() => acceptHandicap(uid, h))}
           />
           {error && <p className="text-xs font-bold text-red-600 mt-2">{error}</p>}
         </section>

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { collection, deleteDoc, deleteField, doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { collection, deleteField, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { Course, CourseRef, Lobby, LobbyMember } from '../types';
 import type { CourseTees } from './tees';
+import { refreshLeaderboards } from './roundsService';
 
 export { AT_COURSE_M, distanceM, formatDistance, mapCourseShape, parsForLobby } from './courseMath';
 
@@ -80,19 +81,21 @@ export function addCourse(input: {
   return post<{ id: string; alreadyListed: boolean }>({ action: 'add', ...input });
 }
 
-type EditableCourse = Pick<Course, 'name' | 'holes' | 'pars' | 'checked' | 'postcode' | 'tees' | 'lat' | 'lng'>;
+type EditableCourse = Pick<Course, 'name' | 'holes' | 'pars' | 'checked' | 'postcode' | 'tees' | 'suggestedTees' | 'lat' | 'lng'>;
 
 // Admin only (the rules refuse anyone else). A field given as null is removed.
-export function updateCourse(id: string, changes: { [K in keyof EditableCourse]?: EditableCourse[K] | null }) {
+export async function updateCourse(id: string, changes: { [K in keyof EditableCourse]?: EditableCourse[K] | null }) {
   const checkedFields = changes.checked
     ? { checkedBy: auth.currentUser?.uid ?? '', checkedAt: new Date().toISOString() }
     : {};
   const fields = Object.fromEntries(
     Object.entries(changes).map(([key, value]) => [key, value === null ? deleteField() : value]),
   );
-  return updateDoc(doc(db, 'courses', id), { ...fields, ...checkedFields });
+  await updateDoc(doc(db, 'courses', id), { ...fields, ...checkedFields });
+  void refreshLeaderboards(); // its rounds may have points now
 }
 
+// Refused by the server while any round was played there.
 export function deleteCourse(id: string) {
-  return deleteDoc(doc(db, 'courses', id));
+  return post<{ ok: true }>({ action: 'delete', courseId: id });
 }

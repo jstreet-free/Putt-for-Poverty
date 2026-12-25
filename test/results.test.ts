@@ -24,9 +24,11 @@ const player = (name: string, verified = true): ResultPlayer => ({
   ...PROFILE, name, ...(verified ? { verification: { status: 'verified' } } : {}),
 });
 
+const WEEK = { startDay: '2027-07-01', endDay: '2027-07-07' };
+
 let n = 0;
 const round = (userId: string, over: Partial<ResultRound> = {}): ResultRound => ({
-  id: `r${++n}`, userId, courseId: 'ready', tee: 'men', strokes: card(), handicapIndex: 19, status: 'approved', ...over,
+  id: `r${++n}`, userId, courseId: 'ready', datePlayed: '2027-07-03', tee: 'men', strokes: card(), handicapIndex: 19, status: 'approved', ...over,
 });
 
 test('the client and server copies of the ranking are identical', () => {
@@ -42,7 +44,7 @@ test('each player is ranked on their best approved round', () => {
   const best = round('a', { strokes: card(4) }); // 40
   const { rows } = buildRanking({
     rounds: [round('a', { strokes: card(1) }), best, round('b', { strokes: card(2) })],
-    players, courses: COURSES, verifiedOnly: true,
+    players, courses: COURSES, week: WEEK, verifiedOnly: true,
   });
   assert.deepEqual(rows.map((r) => [r.name, r.position, r.points]), [['Ann', 1, 40], ['Bob', 2, 38]]);
   assert.equal(rows[0].bestRoundId, best.id);
@@ -56,31 +58,31 @@ test('rounds waiting for a check or rejected do not count', () => {
       round('a', { strokes: card(8), status: 'rejected' }),
       round('a', { strokes: card(0) }),
     ],
-    players, courses: COURSES, verifiedOnly: true,
+    players, courses: COURSES, week: WEEK, verifiedOnly: true,
   });
   assert.equal(rows[0].points, 36);
 });
 
 test('a round on a course that is not ready does not count', () => {
   const players = new Map([['a', player('Ann')]]);
-  const { rows } = buildRanking({ rounds: [round('a', { courseId: 'unchecked' })], players, courses: COURSES, verifiedOnly: true });
+  const { rows } = buildRanking({ rounds: [round('a', { courseId: 'unchecked' })], players, courses: COURSES, week: WEEK, verifiedOnly: true });
   assert.deepEqual(rows, []);
 });
 
 test('unverified players are left out of the published results, and listed', () => {
   const players = new Map([['a', player('Ann')], ['u', player('Una', false)]]);
   const rounds = [round('a'), round('u', { strokes: card(5) })];
-  const published = buildRanking({ rounds, players, courses: COURSES, verifiedOnly: true });
+  const published = buildRanking({ rounds, players, courses: COURSES, week: WEEK, verifiedOnly: true });
   assert.deepEqual(published.rows.map((r) => r.name), ['Ann']);
   assert.deepEqual(published.unverified, ['u']);
 
-  const admin = buildRanking({ rounds, players, courses: COURSES, verifiedOnly: false });
+  const admin = buildRanking({ rounds, players, courses: COURSES, week: WEEK, verifiedOnly: false });
   assert.deepEqual(admin.rows.map((r) => [r.name, r.verified]), [['Una', false], ['Ann', true]]);
 });
 
 test('an admin\'s handicap override is used', () => {
   const players = new Map([['a', player('Ann')]]);
-  const { rows } = buildRanking({ rounds: [round('a', { handicapOverride: 0 })], players, courses: COURSES, verifiedOnly: true });
+  const { rows } = buildRanking({ rounds: [round('a', { handicapOverride: 0 })], players, courses: COURSES, week: WEEK, verifiedOnly: true });
   assert.equal(rows[0].points, 18); // bogey everywhere off scratch: 1 point a hole
 });
 
@@ -88,7 +90,34 @@ test('identical cards share a place and are listed alphabetically', () => {
   const players = new Map([['z', player('Zed')], ['a', player('Ann')], ['m', player('Max')]]);
   const { rows } = buildRanking({
     rounds: [round('z', { strokes: card(2) }), round('a', { strokes: card(2) }), round('m')],
-    players, courses: COURSES, verifiedOnly: true,
+    players, courses: COURSES, week: WEEK, verifiedOnly: true,
   });
   assert.deepEqual(rows.map((r) => [r.name, r.position]), [['Ann', 1], ['Zed', 1], ['Max', 3]]);
+});
+
+test('rounds from another event do not count, and the last days do', () => {
+  const players = new Map([['a', player('Ann')]]);
+  const rank = (datePlayed: string) => buildRanking({
+    rounds: [round('a', { datePlayed })], players, courses: COURSES, week: WEEK, verifiedOnly: true,
+  }).rows.length;
+  assert.deepEqual(['2027-06-30', '2027-07-01', '2027-07-07', '2027-07-08'].map(rank), [0, 1, 1, 0]);
+});
+
+test('a round sent back for a fix does not count', () => {
+  const players = new Map([['a', player('Ann')]]);
+  const { rows } = buildRanking({ rounds: [round('a', { status: 'needs_fix' })], players, courses: COURSES, week: WEEK, verifiedOnly: false });
+  assert.deepEqual(rows, []);
+});
+
+test('a suspended player is in no ranking', () => {
+  const players = new Map([['a', { ...player('Ann'), status: 'suspended' }]]);
+  const { rows } = buildRanking({ rounds: [round('a')], players, courses: COURSES, week: WEEK, verifiedOnly: false });
+  assert.deepEqual(rows, []);
+});
+
+test('a round counts once its own tees are ready, even if the others are missing', () => {
+  const courses = new Map([['ready', { holes: 18, pars: PARS, checked: true, tees: { men: TEES.men } }]]);
+  const players = new Map([['a', player('Ann')], ['b', player('Bea')]]);
+  const { rows } = buildRanking({ rounds: [round('a'), round('b', { tee: 'women' })], players, courses, week: WEEK, verifiedOnly: false });
+  assert.deepEqual(rows.map((r) => r.name), ['Ann']);
 });

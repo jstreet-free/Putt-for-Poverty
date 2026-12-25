@@ -14,17 +14,19 @@ export interface ResultRound {
   id: string;
   userId: string;
   courseId: string;
+  datePlayed: string;
   tee: TeeKey;
   strokes: (number | null)[];
   handicapIndex: number;
   handicapOverride?: number;
-  status: 'submitted' | 'approved' | 'rejected';
+  status: 'submitted' | 'needs_fix' | 'approved' | 'rejected';
 }
 
 export interface ResultPlayer extends ProfileLike {
   name?: string;
   golfClub?: string;
   avatarUrl?: string;
+  status?: string; // 'suspended' keeps a player out of every ranking
 }
 
 export interface RankingRow {
@@ -46,18 +48,28 @@ export interface Ranking {
   unverified: string[];
 }
 
-// Each player's Best Round among their approved rounds that can be scored,
-// then everyone in order. verifiedOnly leaves out players an admin hasn't
-// verified, as the Published Results must.
+// The days whose rounds count; null for no limit (dates not set yet).
+export type RankingWeek = { startDay: string; endDay: string } | null;
+
+export function inWeek(datePlayed: string, week: RankingWeek): boolean {
+  return !week || (datePlayed >= week.startDay && datePlayed <= week.endDay);
+}
+
+// Each player's Best Round among the event's approved rounds that can be
+// scored, then everyone in order. Rounds from an earlier event don't count.
+// verifiedOnly leaves out players an admin hasn't verified, as the Published
+// Results must; suspended players are always left out.
 export function buildRanking(input: {
   rounds: ResultRound[];
   players: Map<string, ResultPlayer>;
   courses: Map<string, CourseLike>;
+  week: RankingWeek;
   verifiedOnly: boolean;
 }): Ranking {
   const best = new Map<string, { roundId: string; points: number[] }>();
   for (const round of input.rounds) {
-    if (round.status !== 'approved') continue;
+    if (round.status !== 'approved' || !inWeek(round.datePlayed, input.week)) continue;
+    if (input.players.get(round.userId)?.status === 'suspended') continue;
     const course = input.courses.get(round.courseId);
     const scored: ScoredRound | null = course
       ? scoreRound({ strokes: round.strokes, handicapIndex: round.handicapIndex, handicapOverride: round.handicapOverride, course, tee: round.tee })

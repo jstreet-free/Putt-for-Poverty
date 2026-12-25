@@ -64,8 +64,8 @@ export function Home({ participant }: { participant: any }) {
                 {!participant ? 'JOIN THE EVENT' : participant.paidRounds > 0 ? `BUY ANOTHER ROUND · £${ROUND_PRICE_GBP}` : `BUY YOUR FIRST ROUND · £${ROUND_PRICE_GBP}`}
                 <ArrowRight size={20} />
               </Link>
-              <Link to="/players" className="bg-emerald-950/40 backdrop-blur-md border border-emerald-400/30 text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-emerald-800/40 transition-all">
-                PLAYERS
+              <Link to="/leaderboard" className="bg-emerald-950/40 backdrop-blur-md border border-emerald-400/30 text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-emerald-800/40 transition-all">
+                LEADERBOARD
               </Link>
             </div>
           </motion.div>
@@ -89,7 +89,7 @@ export function Home({ participant }: { participant: any }) {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           {[
             { icon: Trophy, title: 'Net Stableford', desc: 'Scored off a handicap worked out for the course you play, so every standard competes fairly. Your best round counts.' },
-            { icon: Calendar, title: 'One Week, Any Course', desc: 'Play whenever suits you during the Event Week, at your club or anywhere else. Every £20 round is a donation.' },
+            { icon: Calendar, title: 'One Week, Any Course', desc: 'Play whenever suits you during the Event Week, at your club or anywhere else. Every £20 round supports the charity.' },
             { icon: ShieldCheck, title: 'Checked by Hand', desc: 'Open to England Golf members. Every card is signed by a marker and checked by an organiser.' }
           ].map((item, i) => (
             <motion.div 
@@ -116,9 +116,9 @@ export function Home({ participant }: { participant: any }) {
         <ol className="grid grid-cols-1 md:grid-cols-4 gap-6">
           {[
             { icon: UserCheck, title: 'Sign up', desc: 'Add your Home Club, handicap, CDH number and a My England Golf screenshot. We verify your membership.' },
-            { icon: CreditCard, title: 'Buy a round', desc: '£20 a round, all of it to free@last. Play as many rounds as you like.' },
+            { icon: CreditCard, title: 'Buy a round', desc: '£20 a round. All profits go to charity. Play as many rounds as you like.' },
             { icon: Camera, title: 'Play and submit', desc: 'Play 18 holes with a marker during the week, then send us a photo of your signed card.' },
-            { icon: Trophy, title: 'Results', desc: 'Your best round counts. We publish the results after the week.' },
+            { icon: Trophy, title: 'Climb', desc: 'Watch yourself climb the leaderboard as your rounds are approved. Your best one decides your place.' },
           ].map((step, i) => (
             <li key={step.title} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-3">
               <div className="flex items-center gap-3">
@@ -149,7 +149,7 @@ export function Home({ participant }: { participant: any }) {
                 <span className="text-white font-bold">free@last</span> is dedicated to improving the lives of children and young people in Nechells, Birmingham.
               </p>
               <p>
-                From youth clubs and safe spaces to educational support and adventure trips, every penny of every £20 round goes directly to providing hope and opportunity where it is needed most.
+                From youth clubs and safe spaces to educational support and adventure trips, all profits from the event go to charity, providing hope and opportunity where it is needed most.
               </p>
             </div>
             <div className="flex gap-8 border-t border-slate-800 pt-8">
@@ -158,8 +158,8 @@ export function Home({ participant }: { participant: any }) {
                 <div className="text-sm text-slate-500 uppercase tracking-wider font-bold">Years of Impact</div>
               </div>
               <div>
-                <div className="text-4xl font-black text-white">100%</div>
-                <div className="text-sm text-slate-500 uppercase tracking-wider font-bold">Entry to Charity</div>
+                <div className="text-4xl font-black text-white">All</div>
+                <div className="text-sm text-slate-500 uppercase tracking-wider font-bold">Profits to Charity</div>
               </div>
             </div>
           </div>

@@ -3,6 +3,7 @@ import { addDoc, collection, onSnapshot, query, serverTimestamp, where } from 'f
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { auth, db, storage } from './firebase';
 import { CheckIn, Round } from '../types';
+import type { TeeData } from './tees';
 
 // Event Week rounds, client side. A player reads their own rounds and
 // check-ins straight from Firestore; submitting goes through POST
@@ -120,15 +121,22 @@ export interface RoundInput {
   markerCdh?: string;
   igolfScreenshotUrl?: string;
   checkInId?: string;
+  courseDetails?: TeeData;
+  submissionId?: string;
 }
 
 async function roundsApi<T>(body: Record<string, unknown>, failure: string): Promise<T> {
   const idToken = await auth.currentUser?.getIdToken();
-  const res = await fetch('/api/rounds', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/rounds', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Couldn't reach the site. Check your signal and try again.");
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `${failure} (${res.status}).`);
   return data as T;
@@ -137,6 +145,7 @@ async function roundsApi<T>(body: Record<string, unknown>, failure: string): Pro
 // Admin only (the server checks).
 export function reviewRound(input:
   | { roundId: string; decision: 'approve' }
+  | { roundId: string; decision: 'fix'; reason: string }
   | { roundId: string; decision: 'reject'; reason: string; returnCredit: boolean }
   | { roundId: string; decision: 'handicap'; handicapOverride: number | null }) {
   return roundsApi<{ ok: true }>({ action: 'review', ...input }, 'Could not save the review');
@@ -150,14 +159,23 @@ export function unpublishResults() {
   return roundsApi<{ ok: true }>({ action: 'unpublish' }, 'Could not unpublish');
 }
 
-export async function submitRound(input: RoundInput): Promise<{ id: string }> {
-  const idToken = await auth.currentUser?.getIdToken();
-  const res = await fetch('/api/rounds', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
-    body: JSON.stringify({ action: 'submit', ...input }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Could not submit the round (${res.status}).`);
-  return data;
+export function submitRound(input: RoundInput) {
+  return roundsApi<{ id: string }>({ action: 'submit', ...input }, 'Could not submit the round');
+}
+
+// Sends back a round an admin asked the player to fix. No credit is taken.
+export function resubmitRound(roundId: string, input: RoundInput) {
+  return roundsApi<{ id: string }>({ action: 'resubmit', roundId, ...input }, 'Could not send the round back');
+}
+
+// Admin only. Works the leaderboards out again after something they depend
+// on changed (a course, the dates, a player). The change itself is already
+// saved, so a failure here only delays the boards until the next decision.
+export async function refreshLeaderboards(): Promise<void> {
+  try { await roundsApi({ action: 'rebuild' }, 'Could not refresh the leaderboards'); } catch (err) { console.error(err); }
+}
+
+// Admin only. Emails the player what was just decided about their details.
+export async function tellVerification(userId: string): Promise<void> {
+  try { await roundsApi({ action: 'verification', userId }, 'Could not tell the player'); } catch (err) { console.error(err); }
 }

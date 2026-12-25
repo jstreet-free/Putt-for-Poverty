@@ -79,7 +79,7 @@ export function Footer() {
 
         <div className="pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs font-medium text-slate-500">
           <span>© {new Date().getFullYear()} Putt for Poverty. Powered by free@last.</span>
-          <span>100% of every round goes directly to charity.</span>
+          <span>All profits go to charity.</span>
         </div>
       </div>
     </footer>

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Calendar, Heart, Quote, Users, Flag } from 'lucide-react';
 import { EventSettings } from '../types';
 import { EventTimeline, countdownParts, eventTimeline, formatEventDates, showTiles } from '../lib/eventStage';
-import { EventStats, motivationLines, useNow } from '../lib/eventPromo';
+import { DEFAULT_GOAL_GBP, EventStats, motivationLines, useNow } from '../lib/eventPromo';
 
 // The Home hero's countdown (CONTEXT.md: Event Week, Grace Period). The
 // dates always show; underneath, what's happening now and how long is
@@ -45,15 +45,31 @@ export function EventCountdown({ settings, stats }: { settings: EventSettings; s
 
       {lines.length > 0 && <RotatingLine lines={lines} />}
 
-      {!stats.loading && (stats.golfers > 0 || stats.raised > 0) && (
+      <Goal raised={stats.raised} goal={settings.goalGbp ?? DEFAULT_GOAL_GBP} />
+
+      {!stats.loading && stats.golfers > 0 && (
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold text-emerald-100">
           {stats.golfers > 0 && <span className="flex items-center gap-1.5"><Users size={15} className="text-emerald-300" /> {stats.golfers} golfer{stats.golfers === 1 ? '' : 's'} signed up</span>}
           {stats.clubs > 0 && <span className="flex items-center gap-1.5"><Flag size={15} className="text-emerald-300" /> {stats.clubs} club{stats.clubs === 1 ? '' : 's'}</span>}
-          {stats.raised > 0 && (
-            <span className="flex items-center gap-1.5"><Heart size={15} className="text-orange-400" fill="currentColor" /> <span className="text-white font-black">£{stats.raised.toLocaleString('en-GB')}</span> raised so far</span>
-          )}
         </div>
       )}
+    </div>
+  );
+}
+
+// Real money only: what's been raised, and how much is left to the goal.
+function Goal({ raised, goal }: { raised: number; goal: number }) {
+  const share = Math.min(1, raised / goal);
+  const money = (n: number) => `£${n.toLocaleString('en-GB')}`;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3 text-emerald-50 font-bold">
+        <span className="flex items-center gap-2"><Heart size={18} className="text-orange-400 self-center" fill="currentColor" /> <span><span className="text-2xl font-black text-white tabular-nums">{money(raised)}</span> raised</span></span>
+        <span className="text-sm">{raised >= goal ? 'Goal reached. Thank you!' : `Goal ${money(goal)}`}</span>
+      </div>
+      <div role="progressbar" aria-label="Money raised towards the goal" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.min(raised, goal)} className="h-3 rounded-full bg-emerald-950/60 overflow-hidden">
+        <motion.div initial={{ width: 0 }} animate={{ width: `${share * 100}%` }} transition={{ duration: 1, ease: 'easeOut' }} className="h-full rounded-full bg-orange-400" />
+      </div>
     </div>
   );
 }

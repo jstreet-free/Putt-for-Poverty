@@ -15,10 +15,11 @@ import { RoundStatusBadge } from './RoundReview';
 // was played at, as their picture and name, plus any round an admin pinned.
 // Rounds stay here after a decision. Only admins see it.
 
-const COLOUR: Record<Round['status'], string> = { submitted: '#f59e0b', approved: '#059669', rejected: '#dc2626' };
+const COLOUR: Record<Round['status'], string> = { submitted: '#f59e0b', needs_fix: '#7c3aed', approved: '#059669', rejected: '#dc2626' };
 const FILTERS: { id: Round['status'] | 'all'; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'submitted', label: 'Waiting' },
+  { id: 'needs_fix', label: 'Needs a fix' },
   { id: 'approved', label: 'Approved' },
   { id: 'rejected', label: 'Rejected' },
 ];

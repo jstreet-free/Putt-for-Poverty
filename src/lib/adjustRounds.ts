@@ -23,7 +23,7 @@ export class RoundsError extends Error {}
 
 // Adds `change` rounds, or takes them back when it's negative. Only unused
 // rounds can be taken back. Taking back a round the player paid for refunds
-// nothing, so givenRounds can go below zero: the money stays counted.
+// nothing, so givenRounds can go below zero.
 export async function adjustRounds(db: Firestore, uid: string, change: number, adminUid: string): Promise<'participant' | 'pending'> {
   if (parseRoundCount(String(Math.abs(change))) === null) throw new RoundsError(`Choose between 1 and ${MAX_ROUNDS_AT_ONCE} rounds at a time.`);
   const participantRef = doc(db, 'participants', uid);
@@ -50,10 +50,4 @@ export async function adjustRounds(db: Firestore, uid: string, change: number, a
     }, { merge: true });
     return participant.exists() ? 'participant' : 'pending';
   });
-}
-
-// Rounds players paid for themselves. Counted per player, so a deleted
-// player's old notes can't take anything off the total.
-export function roundsBought(participants: { id: string; paidRounds?: number }[], given: Map<string, number>): number {
-  return participants.reduce((sum, p) => sum + Math.max(0, (p.paidRounds || 0) - (given.get(p.id) || 0)), 0);
 }

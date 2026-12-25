@@ -1,6 +1,6 @@
 import type { LobbyFormat, TeamStandingRow } from './lib/teamScoring';
 import type { Gender, Verification } from './lib/profile';
-import type { CourseTees, TeeKey } from './lib/tees';
+import type { CourseTees, SuggestedTee, TeeKey } from './lib/tees';
 
 export interface Participant {
   id: string;
@@ -140,6 +140,7 @@ export interface Course {
   source: 'map' | 'typed';
   postcode?: string;
   tees?: CourseTees; // stroke index, slope and course rating per Tee (lib/tees.ts)
+  suggestedTees?: Partial<Record<TeeKey, SuggestedTee>>; // copied by players, waiting for a check
   lat?: number;
   lng?: number;
   addedBy: string;
@@ -281,7 +282,8 @@ export interface LobbyLocation {
 
 // An Event Week Round (CONTEXT.md), as /api/rounds writes it. Points are
 // never stored: lib/eventScoring.ts works them out from this and the course.
-export type RoundStatus = 'submitted' | 'approved' | 'rejected';
+// 'needs_fix' is back with the player to correct.
+export type RoundStatus = 'submitted' | 'needs_fix' | 'approved' | 'rejected';
 
 export interface Round {
   id: string;
@@ -298,12 +300,21 @@ export interface Round {
   igolfScreenshotUrl?: string;
   checkIn?: { id: string; lat: number; lng: number; at: string };
   handicapIndex: number;           // snapshot when submitted
+  verifiedHandicap?: number;       // what an admin had accepted by then
   handicapOverride?: number;       // an admin's figure for this round
   status: RoundStatus;
   rejection?: { reason: string; creditReturned: boolean };
+  fix?: { reason: string; at: string };  // while the status is needs_fix
+  fixes?: RoundFix[];              // what it said before each correction
   submittedAt: string;
   reviewedBy?: string;
   reviewedAt?: string;
+}
+
+export interface RoundFix {
+  reason: string;
+  sentBackAt: string;
+  before: { courseName: string; datePlayed: string; strokes: (number | null)[]; markerName: string; cardPhotoUrl: string };
 }
 
 export interface CheckIn {
@@ -340,6 +351,9 @@ export interface EventSettings {
   raisedElsewhere?: number;      // £ raised outside the app, added to the total
   startDate?: string;
   endDate?: string; 
+  goalGbp?: number;              // the total the event aims for; unset = £5,000
+  realPayments?: boolean;        // false or missing = Test Mode, no real money
+  testModeEnds?: string;         // YYYY-MM-DD shown on the Test Mode bar; a reminder only
   resultsPublishedAt?: string;  // set by /api/rounds when an admin publishes
   updatedAt?: string;
   updatedBy?: string;

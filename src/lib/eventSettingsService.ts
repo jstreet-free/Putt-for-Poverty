@@ -1,6 +1,7 @@
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { db } from './firebase';
 import { doc, onSnapshot, setDoc, getDoc } from 'firebase/firestore';
 import { EventSettings } from '../types';
+import { refreshLeaderboards } from './roundsService';
 
 const SETTINGS_DOC = 'settings/event';
 
@@ -28,13 +29,12 @@ export async function getEventSettings(): Promise<EventSettings> {
 }
 
 export async function updateEventSettings(updates: Partial<EventSettings>, updatedBy?: string) {
-  try {
-    await setDoc(
-      doc(db, SETTINGS_DOC),
-      { ...updates, updatedAt: new Date().toISOString(), updatedBy: updatedBy || 'unknown' },
-      { merge: true }
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, SETTINGS_DOC);
-  }
+  await setDoc(
+    doc(db, SETTINGS_DOC),
+    // Publicly readable, so it holds the admin's uid rather than their email.
+    { ...updates, updatedAt: new Date().toISOString(), updatedBy: updatedBy || 'unknown' },
+    { merge: true }
+  );
+  // The dates decide which rounds count.
+  if ('startDate' in updates || 'endDate' in updates) void refreshLeaderboards();
 }

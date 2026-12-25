@@ -1,6 +1,6 @@
 import {
   AlertTriangle, Calendar, Camera, CheckCircle, CreditCard, Eye, Flag, Heart, IdCard,
-  MapPin, Scale, ShieldCheck, Trophy, UserCheck,
+  MapPin, Scale, ShieldCheck, Trophy, UserCheck, Wrench,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEventSettings } from '../lib/eventPromo';
@@ -80,7 +80,7 @@ export function Rules() {
           <li><b>Submit your card</b> after the round: the course, the date, your strokes on all 18 holes, a photo of the signed card and your marker's name. Leave a hole empty if you picked up.</li>
           <li><b>Add your My England Golf screenshot</b> of the round if you entered it there. It's optional, but it helps too.</li>
         </ol>
-        <p className="text-sm text-slate-500">Your Handicap Index is recorded when you submit, and that's the handicap used for the round.</p>
+        <p className="text-sm text-slate-500">Your Handicap Index is recorded when you submit, and that's the handicap used for the round. If you change it after we've verified you, an organiser checks the new one before your rounds are approved.</p>
       </Section>
 
       {/* Scoring */}
@@ -113,6 +113,7 @@ export function Rules() {
         <Points
           items={[
             { icon: CheckCircle, title: 'Approved', desc: 'The round counts, and you can see its points on My Rounds.' },
+            { icon: Wrench, title: 'Needs a fix', desc: 'Something small is wrong, like a blurry photo. You correct it on My Rounds and send it back. It doesn\'t cost another credit.' },
             { icon: AlertTriangle, title: 'Rejected', desc: 'You\'ll see the reason. The organisers decide whether your credit comes back, for example if the photo was simply unreadable. A rejection is final.' },
           ]}
         />
@@ -120,13 +121,17 @@ export function Rules() {
       </Section>
 
       {/* Standings */}
-      <Section icon={Eye} tone="blue" title="Who sees what" kicker="No live leaderboard">
+      <Section icon={Eye} tone="blue" title="Leaderboards" kicker="Who sees what">
         <p>
-          During the week, the <Link to="/players" className="text-blue-700 font-bold underline">Players</Link> page lists who's taking part, without points or places.
-          You can see your own rounds and points on My Rounds. Nobody else can see them.
+          The <Link to="/leaderboard" className="text-blue-700 font-bold underline">Leaderboard</Link> places players by their best approved round, and it decides the winner.
+          It shows places only: nobody sees anyone's points until the results.
         </p>
         <p>
-          After the week, the organisers publish the results: each Verified player's place, name, club and best-round points.
+          The <Link to="/leaderboard?show=fun" className="text-blue-700 font-bold underline">Just for fun</Link> board adds up the points from all your approved rounds.
+          Others see your total from your second approved round. You always see your own.
+        </p>
+        <p>
+          A round joins both boards once an organiser approves it. After the week, the organisers publish the results: each Verified player's place, name, club and best-round points.
         </p>
       </Section>
 

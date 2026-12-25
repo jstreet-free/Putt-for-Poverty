@@ -15,7 +15,7 @@ import {
   assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  doc, setDoc, deleteDoc, getDoc, updateDoc, serverTimestamp, Timestamp,
+  doc, setDoc, deleteDoc, deleteField, getDoc, updateDoc, serverTimestamp, Timestamp,
 } from 'firebase/firestore';
 
 const PROJECT_ID = 'putt-for-poverty-rules-test';
@@ -616,4 +616,78 @@ test('admin notes are for admins only', async () => {
   const asAdmin = testEnv.authenticatedContext('boss').firestore();
   await assertSucceeds(getDoc(doc(asAdmin, 'adminNotes/' + PLAYER)));
   await assertSucceeds(setDoc(doc(asAdmin, 'adminNotes/' + PLAYER), { text: 'Membership confirmed', updatedBy: 'boss', updatedAt: 'y' }));
+});
+
+// --- v2: leaderboards, drafts, locations, course deletion ---
+
+const PUBLIC_PLAYER = { userId: PLAYER, name: 'Player', golfClub: 'Club', handicap: 18, paidRounds: 1, usedRounds: 0, role: 'user' };
+
+async function seedAdmin() {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'users/admin-uid'), { role: 'admin' });
+    await setDoc(doc(db, 'participants/' + PLAYER), PUBLIC_PLAYER);
+  });
+  return testEnv.authenticatedContext('admin-uid').firestore();
+}
+
+test('anyone can read the leaderboards; no one can write them, or see what they come from', async () => {
+  const asAdmin = await seedAdmin();
+  await seed(async (db) => {
+    await setDoc(doc(db, 'leaderboards/current'), { main: [], fun: [] });
+    await setDoc(doc(db, 'boardState/current'), { standings: {} });
+  });
+  const visitor = testEnv.unauthenticatedContext().firestore();
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(getDoc(doc(visitor, 'leaderboards/current')));
+  await assertFails(setDoc(doc(asPlayer, 'leaderboards/current'), { main: [] }));
+  await assertFails(setDoc(doc(asAdmin, 'leaderboards/current'), { main: [] }));
+  await assertFails(getDoc(doc(asPlayer, 'boardState/current')));
+});
+
+test('a player reads their own progress and can only say what they have seen', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'playerProgress/' + PLAYER), { badges: {}, move: { at: 'T1' } }); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(getDoc(doc(asPlayer, 'playerProgress/' + PLAYER)));
+  await assertSucceeds(updateDoc(doc(asPlayer, 'playerProgress/' + PLAYER), { seenAt: 'T1' }));
+  await assertFails(updateDoc(doc(asPlayer, 'playerProgress/' + PLAYER), { badges: { top10: 'T1' } }));
+  await assertFails(setDoc(doc(testEnv.authenticatedContext(OUTSIDER).firestore(), 'playerProgress/' + OUTSIDER), { badges: { top10: 'T1' } }));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext(OUTSIDER).firestore(), 'playerProgress/' + PLAYER)));
+});
+
+test('a round draft belongs to its player alone', async () => {
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  const draft = { data: '{}', updatedAt: '2027-07-01T00:00:00Z' };
+  await assertSucceeds(setDoc(doc(asPlayer, 'roundDrafts/' + PLAYER), draft));
+  await assertSucceeds(getDoc(doc(asPlayer, 'roundDrafts/' + PLAYER)));
+  await assertFails(setDoc(doc(asPlayer, 'roundDrafts/' + PLAYER), { ...draft, data: 'x'.repeat(10001) }));
+  await assertFails(setDoc(doc(asPlayer, 'roundDrafts/' + PLAYER), { ...draft, points: 40 }));
+  await assertFails(setDoc(doc(asPlayer, 'roundDrafts/' + OUTSIDER), draft));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext(OUTSIDER).firestore(), 'roundDrafts/' + PLAYER)));
+});
+
+test('nobody can put a location on a public record, and one can still be removed', async () => {
+  const asAdmin = await seedAdmin();
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  const spot = { lat: 52.4, lng: -1.8 };
+  const ref = (db) => doc(db, 'participants/' + PLAYER);
+  await assertFails(updateDoc(ref(asPlayer), { currentLocation: spot }));
+  await assertFails(updateDoc(ref(asAdmin), { currentLocation: spot }));
+  await assertFails(updateDoc(ref(asAdmin), { location: spot }));
+  await seed(async (db) => { await updateDoc(doc(db, 'participants/' + PLAYER), { currentLocation: spot }); });
+  await assertSucceeds(updateDoc(ref(asAdmin), { paidRounds: 2 }));            // an old one doesn't get in the way
+  await assertFails(updateDoc(ref(asAdmin), { currentLocation: { lat: 1, lng: 1 } }));
+  await assertSucceeds(updateDoc(ref(asAdmin), { currentLocation: deleteField() }));
+});
+
+test('not even an admin deletes a course directly: the server checks for rounds first', async () => {
+  const asAdmin = await seedAdmin();
+  await seed(async (db) => { await setDoc(doc(db, 'courses/c1'), COURSE); });
+  await assertFails(deleteDoc(doc(asAdmin, 'courses/c1')));
+});
+
+test('a verified player changing their handicap stays verified, but cannot accept it themselves', async () => {
+  await seed(async (db) => { await setDoc(doc(db, 'users/' + PLAYER), { ...VERIFIED_PLAYER, verification: { ...VERIFIED_PLAYER.verification, handicap: 18 } }); });
+  const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(updateDoc(doc(asPlayer, 'users/' + PLAYER), { handicap: 24 }));
+  await assertFails(updateDoc(doc(asPlayer, 'users/' + PLAYER), { 'verification.handicap': 24 }));
 });

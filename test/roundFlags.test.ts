@@ -153,3 +153,17 @@ test('only this player\'s rounds count for same-day and travel checks', () => {
   const someoneElses = round({ id: 'b', userId: 'pal' });
   assert.deepEqual(codes(mine, context([mine, someoneElses])), []);
 });
+
+test('a handicap changed after it was checked is flagged with both numbers, until accepted', () => {
+  const codes = (r: Partial<FlagRound>, accepted: number | null) =>
+    roundFlags(round(r), { home: HOME, courses: COURSES, players: PLAYERS, rounds: [], verifiedHandicap: accepted });
+  const flag = codes({ handicapIndex: 24, verifiedHandicap: 18.4 }, 18.4).find((f) => f.code === 'handicap-changed');
+  assert.match(flag!.message, /24.*18\.4/);
+  const has = (r: Partial<FlagRound>, accepted: number | null) => codes(r, accepted).some((f) => f.code === 'handicap-changed');
+  assert.equal(has({ handicapIndex: 18.4, verifiedHandicap: 18.4 }, 18.4), false);
+  assert.equal(has({ handicapIndex: 24, verifiedHandicap: 18.4 }, 24), false);           // accepted since
+  assert.equal(has({ handicapIndex: 18.4, verifiedHandicap: 18.4 }, 24), false);         // an earlier round, right at the time
+  assert.equal(has({ handicapIndex: 24, verifiedHandicap: 18.4, handicapOverride: 18.4 }, 18.4), false);
+  assert.equal(has({ handicapIndex: 24 }, 18.4), true);                                  // sent before they were verified
+  assert.equal(has({ handicapIndex: 24 }, null), false);                                 // nothing checked to compare with
+});

@@ -180,7 +180,7 @@ export function Login({ user }: { user: any }) {
             {[
               { icon: Users, text: 'Set up your golfer profile' },
               { icon: Trophy, text: 'Submit your rounds and see your points' },
-              { icon: ShieldCheck, text: '100% of every round goes to charity' },
+              { icon: ShieldCheck, text: 'All profits go to charity' },
             ].map((item, i) => (
               <li key={i} className="flex items-center gap-3 text-slate-600 font-semibold">
                 <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">

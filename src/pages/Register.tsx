@@ -5,7 +5,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '../lib/firebase';
 import {
   UserCircle, Trophy, CreditCard, CheckCircle, Flag, Loader2, XCircle, ShieldCheck,
-  Upload, FileCheck, ExternalLink, Camera, History, Users, Calendar, Clock, AlertTriangle,
+  Upload, FileCheck, ExternalLink, Camera, History, Users, Calendar, Clock, AlertTriangle, Minus, Plus,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
@@ -14,9 +14,10 @@ import { LOBBIES_ENABLED } from '../lib/features';
 import { HistoryEntry, Lobby } from '../types';
 import { formatToPar } from '../lib/lobbyScoring';
 import {
-  Gender, VERIFIED_FIELDS, isCompleteProfile, missingProfileFields, normalisePostcode, verificationStatus,
+  Gender, VERIFIED_FIELDS, isCompleteProfile, missingProfileFields, normalisePostcode, verificationStatus, verifiedHandicap,
 } from '../lib/profile';
 import { geocodePostcode } from '../lib/geocode';
+import { MAX_ROUNDS_PER_PAYMENT, ROUND_PRICE_GBP } from '../lib/eventPromo';
 
 export function Register({ user, participant }: { user: any, participant: any }) {
   const navigate = useNavigate();
@@ -40,6 +41,10 @@ export function Register({ user, participant }: { user: any, participant: any })
   }, [hash]);
   const [isSaving, setIsSaving] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [quantity, setQuantity] = useState(1);
+  // What to say about a payment: one that has just come back, or one that
+  // couldn't be started.
+  const [payment, setPayment] = useState<{ tone: 'good' | 'bad' | 'info'; text: string; retry?: boolean } | null>(null);
 
   const [membershipFile, setMembershipFile] = useState<File | null>(null);
   const [isUploadingMembership, setIsUploadingMembership] = useState(false);
@@ -168,42 +173,51 @@ export function Register({ user, participant }: { user: any, participant: any })
     };
   }, [user]);
 
-  useEffect(() => {
-    const checkPayment = async () => {
-      const sessionId = searchParams.get('session_id');
-      if (searchParams.get('success') === 'true' && sessionId && !isVerifying) {
-        setIsVerifying(true);
-        try {
-          const idToken = await user?.getIdToken();
-          const res = await fetch('/api/verify-payment', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-            },
-            body: JSON.stringify({ sessionId })
-          });
-          if (res.ok) {
-            alert('Round purchased successfully!');
-            navigate('/register', { replace: true });
-          }
-        } catch (e) {
-          console.error('Verification failed', e);
-        } finally {
-          setIsVerifying(false);
-        }
-      }
-    };
-    checkPayment();
-  }, [searchParams]);
+  // Back from Stripe. The server credits the rounds (once, however often this
+  // runs); if this can't reach it, Stripe tells the server itself.
+  const confirmPayment = async () => {
+    const sessionId = searchParams.get('session_id');
+    if (!user || !sessionId || isVerifying) return;
+    setIsVerifying(true);
+    setPayment({ tone: 'info', text: 'Checking your payment...' });
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/verify-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ sessionId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+      const n = data.rounds || 1;
+      setPayment({ tone: 'good', text: `Payment received. ${n} round${n === 1 ? ' is' : 's are'} on your account.` });
+      navigate('/register#buy-rounds', { replace: true });
+    } catch (e) {
+      console.error('Verification failed', e);
+      setPayment({
+        tone: 'bad',
+        retry: true,
+        text: `We couldn't confirm your payment yet. ${(e as Error).message} If you paid, you won't be charged again, so please don't buy a second time: try checking again.`,
+      });
+    } finally {
+      setIsVerifying(false);
+    }
+  };
 
   useEffect(() => {
-  }, [participant]);
+    if (searchParams.get('success') === 'true') confirmPayment();
+    else if (searchParams.get('canceled') === 'true') {
+      setPayment({ tone: 'info', text: 'The payment was cancelled. Nothing was charged.' });
+      navigate('/register#buy-rounds', { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, user]);
 
   const handlePayment = async () => {
     if (!user) return;
     setIsPaying(true);
-    
+    setPayment(null);
+
     try {
       const idToken = await user.getIdToken();
       const response = await fetch('/api/create-checkout-session', {
@@ -212,18 +226,18 @@ export function Register({ user, participant }: { user: any, participant: any })
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ rounds: quantity }),
       });
 
-      const session = await response.json();
+      const session = await response.json().catch(() => ({}));
       // Stripe.js no longer offers redirectToCheckout; Checkout is opened by
       // going to the session's own URL.
       if (!response.ok || !session.url) {
-        throw new Error(session.error || 'Could not start the payment.');
+        throw new Error(session.error || 'Could not start the payment. Please try again.');
       }
       window.location.assign(session.url);
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
+      setPayment({ tone: 'bad', text: (error as Error).message });
       setIsPaying(false);
     }
   };
@@ -291,7 +305,6 @@ export function Register({ user, participant }: { user: any, participant: any })
       setTimeout(() => setSaveStatus('idle'), 3000);
     } catch (error) {
       console.error('Save failed:', error);
-      handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
       setSaveStatus('error');
     } finally {
       setIsSaving(false);
@@ -666,17 +679,46 @@ export function Register({ user, participant }: { user: any, participant: any })
                   Complete and save your profile to buy a round.
                 </p>
               )}
-              <button 
-                id="buy-rounds"
-                onClick={handlePayment}
-                disabled={isPaying || isVerifying || !profileComplete}
-                className="w-full bg-orange-500 text-white p-5 rounded-xl font-black text-lg hover:bg-orange-400 transition-all shadow-xl disabled:opacity-50"
-              >
-                {isPaying ? 'PROCESSING...' : (participant?.paidRounds > 0 ? 'BUY ANOTHER ROUND' : 'BUY A ROUND · £20')}
-              </button>
+              <div id="buy-rounds" className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-bold">How many rounds?</span>
+                  <div className="flex items-center gap-1 bg-emerald-700/40 rounded-xl p-1">
+                    <button type="button" aria-label="One round fewer" onClick={() => setQuantity((q) => Math.max(1, q - 1))} disabled={quantity <= 1}
+                      className="w-11 h-11 rounded-lg flex items-center justify-center hover:bg-emerald-700 disabled:opacity-40"><Minus size={18} /></button>
+                    <input
+                      aria-label="Number of rounds"
+                      inputMode="numeric"
+                      value={quantity}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => setQuantity(Math.min(MAX_ROUNDS_PER_PAYMENT, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)))}
+                      className="w-12 h-11 bg-transparent text-center text-xl font-black outline-none focus-visible:ring-2 focus-visible:ring-white rounded-lg"
+                    />
+                    <button type="button" aria-label="One round more" onClick={() => setQuantity((q) => Math.min(MAX_ROUNDS_PER_PAYMENT, q + 1))} disabled={quantity >= MAX_ROUNDS_PER_PAYMENT}
+                      className="w-11 h-11 rounded-lg flex items-center justify-center hover:bg-emerald-700 disabled:opacity-40"><Plus size={18} /></button>
+                  </div>
+                </div>
+                <button
+                  onClick={handlePayment}
+                  disabled={isPaying || isVerifying || !profileComplete}
+                  className="w-full bg-orange-500 text-white p-5 rounded-xl font-black text-lg hover:bg-orange-400 transition-all shadow-xl disabled:opacity-50"
+                >
+                  {isPaying ? 'OPENING PAYMENT...' : `BUY ${quantity} ROUND${quantity === 1 ? '' : 'S'} · £${quantity * ROUND_PRICE_GBP}`}
+                </button>
+              </div>
 
-              <p className="text-[10px] text-emerald-200 font-bold text-center uppercase tracking-widest leading-tight">
-                £20 per round entry.<br/>100% directly to charity.
+              {payment && (
+                <div role="status" className={`rounded-xl p-3 text-sm font-bold space-y-2 ${
+                  payment.tone === 'good' ? 'bg-white text-emerald-800' : payment.tone === 'bad' ? 'bg-rose-50 text-rose-800' : 'bg-emerald-700/50 text-white'
+                }`}>
+                  <p>{payment.text}</p>
+                  {payment.retry && (
+                    <button type="button" onClick={confirmPayment} disabled={isVerifying} className="underline font-black disabled:opacity-50">Check again</button>
+                  )}
+                </div>
+              )}
+
+              <p className="text-xs text-emerald-100 font-bold text-center leading-snug">
+                £{ROUND_PRICE_GBP} a round. All profits go to charity.
               </p>
             </div>
           </div>
@@ -694,7 +736,7 @@ export function Register({ user, participant }: { user: any, participant: any })
               </li>
               <li className="flex items-center gap-2 text-emerald-600 font-bold">
                 <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
-                Every round goes to charity
+                All profits go to charity
               </li>
             </ul>
           </div>
@@ -755,12 +797,16 @@ function VerificationPanel({ profile }: { profile: any }) {
   }
 
   if (status === 'verified') {
+    const checked = verifiedHandicap(profile);
+    const newHandicap = checked !== null && checked !== profile?.handicap;
     return (
       <div className="bg-emerald-50 border-2 border-emerald-100 rounded-[2rem] p-6 flex items-center gap-3">
         <CheckCircle size={22} className="text-emerald-600 shrink-0" />
         <div>
           <div className="text-emerald-800 font-black uppercase tracking-tight text-sm">Verified</div>
-          <p className="text-sm text-emerald-700 font-medium">An organiser has checked your membership. You're all set.</p>
+          <p className="text-sm text-emerald-700 font-medium">{newHandicap
+            ? `You're still verified. An organiser will check your new handicap index, ${profile.handicap}, before approving rounds played off it.`
+            : "An organiser has checked your membership. You're all set."}</p>
         </div>
       </div>
     );

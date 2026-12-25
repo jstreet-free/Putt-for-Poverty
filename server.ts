@@ -10,6 +10,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import createCheckoutSessionHandler from './api/create-checkout-session';
 import verifyPaymentHandler from './api/verify-payment';
+import stripeWebhookHandler from './api/stripe-webhook';
 import lobbyMaintenanceHandler from './api/lobby-maintenance';
 import lobbyHandler from './api/lobby';
 import coursesHandler from './api/courses';
@@ -29,6 +30,7 @@ async function startServer() {
 
   app.post("/api/create-checkout-session", (req, res) => createCheckoutSessionHandler(req, res));
   app.post("/api/verify-payment", (req, res) => verifyPaymentHandler(req, res));
+  app.post("/api/stripe-webhook", (req, res) => stripeWebhookHandler(req, res));
 
   app.all("/api/lobby-maintenance", (req, res) => lobbyMaintenanceHandler(req, res));
   app.post("/api/lobby", (req, res) => lobbyHandler(req, res));

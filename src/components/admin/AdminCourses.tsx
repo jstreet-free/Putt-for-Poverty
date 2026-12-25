@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Course } from '../../types';
+import { useEffect, useMemo, useState } from 'react';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
+import { HeldUp, heldUpCourses } from '../../lib/heldUpRounds';
+import { Course, Round } from '../../types';
 import { deleteCourse, updateCourse, useCourses } from '../../lib/courses';
 import { sumPars, validatePars } from '../../lib/lobbyScoring';
 import { ParEditor } from '../lobby/ParEditor';
 import { AddCourseForm, UncheckedBadge } from '../lobby/CoursePanels';
-import { CheckCircle, Flag, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle, ClipboardList, Flag, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { CourseTees, TEE_KEYS, TEE_LABEL, TeeKey, eventReadiness, teePars, validateTee } from '../../lib/tees';
 import { isValidPostcode, normalisePostcode } from '../../lib/profile';
 import { geocodePostcode } from '../../lib/geocode';
@@ -12,15 +15,28 @@ import { TeeDraft, TeeEditor, draftToTee, isBlankDraft, teeDraft, withMapStrokeI
 import { loadCourseHoles } from '../../lib/courseHoles';
 
 // Admin > Courses: the Course List. Players' Unchecked Courses come first;
-// checking one confirms its pars. For the Event Week a course also needs both
-// Tees (stroke index, slope, course rating) before rounds on it get points.
+// checking one confirms its pars. For the Event Week a course also needs its
+// Tees (stroke index, slope, course rating): a round gets points once the Tee
+// it was played from is complete. Courses holding up rounds come first, and
+// what a player copied from their scorecard is there to check and save.
 // Lobbies keep a copy of the pars they were given, so editing or deleting a
 // course never changes a round already set up.
 export function AdminCourses() {
-  const { courses, loading } = useCourses();
+  const { courses, byId, loading } = useCourses();
+  const [rounds, setRounds] = useState<Round[]>([]);
+  useEffect(() => onSnapshot(collection(db, 'rounds'),
+    (snap) => setRounds(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Round))), () => {}), []);
+  const held = useMemo(() => heldUpCourses(rounds, byId), [rounds, courses]);
+  const played = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of rounds) counts.set(r.courseId, (counts.get(r.courseId) ?? 0) + 1);
+    return counts;
+  }, [rounds]);
+  const card = (c: Course) => <CourseCard key={c.id} course={c} held={held.get(c.id)} played={played.get(c.id) ?? 0} rounds={rounds} />;
+  const urgent = courses.filter((c) => held.has(c.id)).sort((a, b) => held.get(b.id)!.rounds - held.get(a.id)!.rounds);
   const [adding, setAdding] = useState(false);
-  const unchecked = courses.filter((c) => !c.checked);
-  const needsTees = courses.filter((c) => c.checked && !eventReadiness(c).ready);
+  const unchecked = courses.filter((c) => !c.checked && !held.has(c.id));
+  const needsTees = courses.filter((c) => c.checked && !eventReadiness(c).ready && !held.has(c.id));
   const ready = courses.filter((c) => eventReadiness(c).ready);
 
   return (
@@ -42,28 +58,34 @@ export function AdminCourses() {
       {adding && <AddCourseForm defaultHoles={18} onCancel={() => setAdding(false)} onAdded={() => setAdding(false)} />}
       {loading && <p className="text-sm font-bold text-slate-400">Loading...</p>}
 
+      {urgent.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-black text-rose-700">Holding up rounds: check these first ({urgent.length})</h3>
+          {urgent.map(card)}
+        </section>
+      )}
       {unchecked.length > 0 && (
         <section className="space-y-2">
           <h3 className="text-xs font-black text-amber-700 uppercase tracking-widest">Waiting to be checked ({unchecked.length})</h3>
-          {unchecked.map((c) => <CourseCard key={c.id} course={c} />)}
+          {unchecked.map(card)}
         </section>
       )}
       {needsTees.length > 0 && (
         <section className="space-y-2">
           <h3 className="text-xs font-black text-orange-600 uppercase tracking-widest">Checked, needs tee details ({needsTees.length})</h3>
-          {needsTees.map((c) => <CourseCard key={c.id} course={c} />)}
+          {needsTees.map(card)}
         </section>
       )}
       <section className="space-y-2">
         <h3 className="text-xs font-black text-emerald-700 uppercase tracking-widest">Ready for the Event Week ({ready.length})</h3>
         {!loading && ready.length === 0 && <p className="text-sm font-bold text-slate-400">None yet.</p>}
-        {ready.map((c) => <CourseCard key={c.id} course={c} />)}
+        {ready.map(card)}
       </section>
     </div>
   );
 }
 
-function CourseCard({ course }: { course: Course }) {
+function CourseCard({ course, held, played, rounds }: { course: Course; held?: HeldUp; played: number; rounds: Round[] }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(course.name);
   const [holes, setHoles] = useState<9 | 18>(course.holes);
@@ -73,6 +95,16 @@ function CourseCard({ course }: { course: Course }) {
     men: teeDraft(course.tees?.men, pars),
     women: teeDraft(course.tees?.women, pars),
   }));
+  // A player's figures, where the Tee has none saved yet.
+  const suggested = TEE_KEYS.filter((key) => course.suggestedTees?.[key] && validateTee(course.tees?.[key], course) !== null);
+  const useSuggested = () => {
+    setTees((prev) => {
+      const next = { ...prev };
+      for (const key of suggested) next[key] = teeDraft(course.suggestedTees![key], pars);
+      return next;
+    });
+    setEditing(true);
+  };
   const [busy, setBusy] = useState(false);
   const readiness = eventReadiness(course);
   const [error, setError] = useState<string | null>(null);
@@ -127,6 +159,7 @@ function CourseCard({ course }: { course: Course }) {
         checked: true,
         postcode: cleanPostcode || null,
         tees: Object.keys(savedTees).length ? savedTees : null,
+        ...(suggested.length ? { suggestedTees: null } : {}), // checked now, or typed over
         ...(point ? { lat: point.lat, lng: point.lng } : {}),
       });
       setEditing(false);
@@ -163,7 +196,7 @@ function CourseCard({ course }: { course: Course }) {
           )}
         </div>
         <div className="flex gap-1.5 shrink-0">
-          {!course.checked && (
+          {!course.checked && !editing && (
             <button onClick={() => run(() => updateCourse(course.id, { checked: true }))} disabled={busy} title="Pars are right"
               className="flex items-center gap-1 bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg font-black text-[10px] uppercase hover:bg-emerald-700 disabled:opacity-50">
               <CheckCircle size={12} /> Check
@@ -171,12 +204,36 @@ function CourseCard({ course }: { course: Course }) {
           )}
           <button onClick={() => setEditing((v) => !v)} title="Edit" className="bg-slate-100 text-slate-600 p-1.5 rounded-lg hover:bg-slate-200"><Pencil size={14} /></button>
           <button
-            onClick={() => { if (confirm(`Delete ${course.name} from the Course List? Lobbies already using it keep their par.`)) run(() => deleteCourse(course.id)); }}
-            disabled={busy} title="Delete" className="bg-rose-50 text-rose-600 p-1.5 rounded-lg hover:bg-rose-100 disabled:opacity-50">
+            onClick={() => { if (confirm(`Delete ${course.name} from the Course List?`)) run(async () => { await deleteCourse(course.id); }); }}
+            disabled={busy || played > 0}
+            title={played > 0 ? `Can't be deleted: ${played} round${played === 1 ? ' was' : 's were'} played here` : 'Delete'} className="bg-rose-50 text-rose-600 p-1.5 rounded-lg hover:bg-rose-100 disabled:opacity-50">
             <Trash2 size={14} />
           </button>
         </div>
       </div>
+
+      {held && (
+        <p className="text-sm font-bold text-rose-800 bg-rose-50 rounded-xl px-3 py-2">
+          {held.rounds} round{held.rounds === 1 ? '' : 's'} can't get points until {course.checked ? '' : 'the pars are checked and '}the details for the {held.tees.map((t) => TEE_LABEL[t].toLowerCase()).join(' and ')} are filled in.
+        </p>
+      )}
+      {suggested.length > 0 && !editing && (
+        <div className="bg-blue-50 rounded-xl px-3 py-2.5 space-y-2 text-sm font-bold text-blue-900">
+          {suggested.map((key) => {
+            const s = course.suggestedTees![key]!;
+            const cardUrl = rounds.find((r) => r.id === s.roundId)?.cardPhotoUrl;
+            return (
+              <p key={key}>
+                A player copied {TEE_LABEL[key].toLowerCase()} from their scorecard: slope {s.slope}, course rating {s.courseRating}, and every stroke index.{' '}
+                {cardUrl && <a href={cardUrl} target="_blank" rel="noreferrer" className="underline">See their card photo</a>}
+              </p>
+            );
+          })}
+          <button type="button" onClick={useSuggested} className="flex items-center gap-1.5 bg-blue-600 text-white px-3 py-2 rounded-lg text-sm font-bold hover:bg-blue-700">
+            <ClipboardList size={14} /> Fill these in to check
+          </button>
+        </div>
+      )}
 
       {editing && (
         <div className="space-y-3 border-t-2 border-slate-50 pt-3">

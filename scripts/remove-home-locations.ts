@@ -7,7 +7,8 @@
 //
 // Uses the same credentials as the server (FIREBASE_SERVICE_ACCOUNT_KEY in
 // .env). Removes `location` from users/{uid} and from the older
-// participants/{uid} copies; nothing else is touched.
+// participants/{uid} copies, and `currentLocation`, a phone position an old
+// version of the site left on public records; nothing else is touched.
 import 'dotenv/config';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../api/_lib/firebaseAdmin';
@@ -18,13 +19,14 @@ let found = 0;
 for (const collection of ['users', 'participants']) {
   const snap = await db.collection(collection).get();
   for (const d of snap.docs) {
-    if (d.get('location') === undefined) continue;
+    const fields = ['location', 'currentLocation'].filter((f) => d.get(f) !== undefined);
+    if (!fields.length) continue;
     found += 1;
-    console.log(`${collection}/${d.id} (${d.get('name') || 'no name'}): remove location`);
-    if (apply) await d.ref.update({ location: FieldValue.delete() });
+    console.log(`${collection}/${d.id} (${d.get('name') || 'no name'}): remove ${fields.join(' and ')}`);
+    if (apply) await d.ref.update(Object.fromEntries(fields.map((f) => [f, FieldValue.delete()])));
   }
 }
 
 console.log(apply
-  ? `Removed ${found} home location(s).`
-  : `${found} home location(s) would be removed. Run again with --apply to delete them.`);
+  ? `Removed the location from ${found} record(s).`
+  : `${found} record(s) would have a location removed. Run again with --apply to delete them.`);

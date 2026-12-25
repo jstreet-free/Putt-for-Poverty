@@ -1,7 +1,10 @@
-import Stripe from 'stripe';
 import { verifyCaller } from './_lib/auth.js';
 import { db } from './_lib/firebaseAdmin.js'; // also initializes the admin app before verifyCaller() uses it
+import { MAX_ROUNDS_PER_PAYMENT, ROUND_PRICE_PENCE, parseQuantity, realPaymentsOn, stripeFor } from './_lib/payments.js';
 import { isCompleteProfile } from './_lib/profile.js';
+
+// Starts a Stripe Checkout for { rounds } rounds (1 if not given). In Test
+// Mode it only ever uses a Stripe test key, so no real money can be taken.
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
@@ -13,10 +16,9 @@ export default async function handler(req: any, res: any) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
-  const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
-
-  if (!stripe) {
-    return res.status(500).json({ error: "Stripe not configured" });
+  const rounds = parseQuantity(req.body?.rounds);
+  if (rounds === null) {
+    return res.status(400).json({ error: `Choose from 1 to ${MAX_ROUNDS_PER_PAYMENT} rounds.` });
   }
 
   // Where Stripe sends the player back to. APP_URL if set, otherwise the
@@ -25,6 +27,12 @@ export default async function handler(req: any, res: any) {
   const siteUrl = process.env.APP_URL || req.headers?.origin || 'http://localhost:3000';
 
   try {
+    const live = await realPaymentsOn();
+    const stripe = stripeFor(live);
+    if (!stripe) {
+      return res.status(503).json({ error: "Card payments aren't switched on yet. Please check back soon." });
+    }
+
     const userId = caller.uid;
     const userEmail = caller.email;
 
@@ -45,9 +53,9 @@ export default async function handler(req: any, res: any) {
               name: "Putt for Poverty - Tournament Round",
               description: "Official 18-hole scoring round for the charity event.",
             },
-            unit_amount: 2000, // £20.00
+            unit_amount: ROUND_PRICE_PENCE,
           },
-          quantity: 1,
+          quantity: rounds,
         },
       ],
       mode: "payment",
@@ -55,12 +63,14 @@ export default async function handler(req: any, res: any) {
       cancel_url: `${siteUrl}/register?canceled=true`,
       metadata: {
         userId,
+        rounds: String(rounds),
       },
       ...(userEmail ? { customer_email: userEmail } : {}),
     });
 
     res.status(200).json({ id: session.id, url: session.url });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    console.error('Checkout failed', err);
+    res.status(500).json({ error: 'Could not start the payment. Please try again in a moment.' });
   }
 }

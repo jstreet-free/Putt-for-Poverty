@@ -2,7 +2,7 @@ import { db } from './admin.js';
 import { HttpError } from './http.js';
 import { validatePars } from './scoring.js';
 import { isValidPostcode, normalisePostcode } from './profile.js';
-import { CourseTees, TEE_KEYS, validateTee } from './tees.js';
+import { CourseTees, SuggestedTee, TEE_KEYS, TeeKey, validateTee } from './tees.js';
 
 // The Course List (courses/{id}): every par a lobby or player plays to comes
 // from one of these. See CONTEXT.md (Course, Course List, Unchecked Course).
@@ -17,6 +17,8 @@ export interface CourseDoc {
   source: 'map' | 'typed';
   postcode?: string;
   tees?: CourseTees;     // stroke index, slope and course rating per Tee (tees.ts)
+  // Copied from a scorecard by a player, waiting for an admin to check it.
+  suggestedTees?: Partial<Record<TeeKey, SuggestedTee>>;
   lat?: number;
   lng?: number;
   addedBy: string;

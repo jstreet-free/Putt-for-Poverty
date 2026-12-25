@@ -7,6 +7,7 @@ import { eventWindow, GRACE_HOURS } from '../../lib/roundRules';
 import { subscribeToEventSettings, DEFAULT_EVENT_SETTINGS } from '../../lib/eventSettingsService';
 import { publishResults, unpublishResults } from '../../lib/roundsService';
 import { EventSettings } from '../../types';
+import { formatDay } from '../../lib/roundsMap';
 import { RoundReview } from './RoundReview';
 import { PlayerPanel, Avatar } from './PlayerPanel';
 import { ClubMap, clubPins } from './ClubMap';
@@ -98,7 +99,7 @@ function WeekSummary({ settings }: { settings: EventSettings }) {
   const deadline = new Date(week.deadline);
   return (
     <>
-      Rounds played {week.startDay} to {week.endDay} count. Submissions close {deadline.toLocaleString()} ({GRACE_HOURS}-hour Grace Period).
+      Rounds played {formatDay(week.startDay)} to {formatDay(week.endDay)} count. Submissions close {deadline.toLocaleString()} ({GRACE_HOURS}-hour Grace Period).
       {settings.resultsPublishedAt && <> Results published {new Date(settings.resultsPublishedAt).toLocaleString()}.</>}
     </>
   );
@@ -154,7 +155,7 @@ function RankingView({ data, onOpenPlayer }: { data: EventAdminData; onOpenPlaye
   const ranking = useMemo(() => {
     if (!includeWaiting) return data.ranking;
     const rounds = data.rounds.map((r) => (r.round.status === 'submitted' ? { ...r.round, status: 'approved' as const } : r.round));
-    return buildRanking({ rounds, players: data.users, courses: data.courses, verifiedOnly: false });
+    return buildRanking({ rounds, players: data.users, courses: data.courses, week: data.week, verifiedOnly: false });
   }, [includeWaiting, data]);
 
   const stats = (uid: string) => {
@@ -171,7 +172,7 @@ function RankingView({ data, onOpenPlayer }: { data: EventAdminData; onOpenPlaye
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-bold text-slate-500">Each player's Best Round, net Stableford, ties split on countback. Only admins see this.</p>
+        <p className="text-sm font-bold text-slate-500">Each player's Best Round, net Stableford, ties split on countback. Players see the places on the public leaderboard, but never these points.</p>
         <label className="flex items-center gap-2 text-xs font-black uppercase text-slate-500">
           <input type="checkbox" checked={includeWaiting} onChange={(e) => setIncludeWaiting(e.target.checked)} /> Include rounds waiting for a check
         </label>
@@ -290,17 +291,19 @@ function PublishView({ data, settings, onOpenPlayer }: { data: EventAdminData; s
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const preview = useMemo(
-    () => buildRanking({ rounds: data.rounds.map((r) => r.round), players: data.users, courses: data.courses, verifiedOnly: true }),
+    () => buildRanking({ rounds: data.rounds.map((r) => r.round), players: data.users, courses: data.courses, week: data.week, verifiedOnly: true }),
     [data],
   );
   const week = eventWindow(settings);
   const open = week ? Date.now() <= week.deadline : false;
   const waiting = data.rounds.filter((r) => r.round.status === 'submitted').length;
 
+  const fixing = data.rounds.filter((r) => r.round.status === 'needs_fix').length;
+
   const run = async (kind: 'publish' | 'unpublish') => {
     const question = kind === 'publish'
       ? `Publish the results for ${preview.rows.length} players? Everyone will be able to see places and points.${settings.resultsPublishedAt ? ' This replaces the results published earlier.' : ''}`
-      : 'Take the published results down? Players will see the Players List again, without points.';
+      : 'Take the published results down? Players will see the leaderboards again, without the winning points.';
     if (!window.confirm(question)) return;
     setBusy(true);
     setMessage(null);
@@ -323,7 +326,7 @@ function PublishView({ data, settings, onOpenPlayer }: { data: EventAdminData; s
     <div className="space-y-4 max-w-3xl">
       <div className="bg-white rounded-3xl border-2 border-slate-100 p-5 space-y-3">
         <p className="text-sm font-bold text-slate-600">
-          Publishing shows every Verified player's place and Best Round points on the Players page. Unverified players and rounds still waiting for a check are left out. You can publish again after more changes, or take the results down.
+          Publishing shows every Verified player's place and Best Round points on the leaderboard page. Unverified players and rounds still waiting for a check are left out. You can publish again after more changes, or take the results down.
         </p>
         <ul className="space-y-1 text-xs font-bold">
           {settings.resultsPublishedAt && (
@@ -331,6 +334,7 @@ function PublishView({ data, settings, onOpenPlayer }: { data: EventAdminData; s
           )}
           {open && <li className="text-amber-700 flex items-center gap-1"><AlertTriangle size={13} /> Submissions are still open until {new Date(week!.deadline).toLocaleString()}.</li>}
           {!week && <li className="text-amber-700 flex items-center gap-1"><AlertTriangle size={13} /> The Event Week dates aren't set.</li>}
+          {fixing > 0 && <li className="text-amber-700 flex items-center gap-1"><AlertTriangle size={13} /> {fixing} round{fixing === 1 ? ' is' : 's are'} back with players to fix.</li>}
           {waiting > 0 && <li className="text-amber-700 flex items-center gap-1"><AlertTriangle size={13} /> {waiting} round{waiting === 1 ? '' : 's'} still waiting for a check.</li>}
           {preview.unverified.length > 0 && (
             <li className="text-amber-700 flex items-start gap-1">

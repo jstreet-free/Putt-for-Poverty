@@ -10,13 +10,15 @@ import { testDates } from './eventStage';
 // the live totals.
 
 // What one Credit costs, for the copy. api/create-checkout-session.ts
-// charges it (unit_amount 2000 pence); keep the two in step.
+// charges it (ROUND_PRICE_PENCE in api/_lib/payments.ts); keep the two in step.
 export const ROUND_PRICE_GBP = 20;
+export const MAX_ROUNDS_PER_PAYMENT = 50; // the server's limit too
+export const DEFAULT_GOAL_GBP = 5000;
 
 // Shown until admins save their own list in Event Settings. Kept general on
 // purpose: no claims about what £20 buys until the charity gives us facts.
 export const DEFAULT_MOTIVATION_LINES = [
-  'Every round you buy goes straight to the children of Nechells.',
+  'Every round you play helps the children of Nechells.',
   "Your handicap doesn't matter. Turning up does.",
   'Only your best round counts, so every extra round is another shot at the top and another £20 for the kids.',
   'One week, any course, all for free@last.',
@@ -83,7 +85,8 @@ export function useNow(ms = 1000): number {
 export interface EventStats {
   golfers: number;
   clubs: number;
-  paid: number;     // £ from card payments (settings/eventTotals, kept by /api/verify-payment)
+  paid: number;     // £ from real card payments (settings/eventTotals, kept by api/_lib/payments.ts)
+  testPaid: number; // £ paid in Test Mode: not money, never part of raised
   raised: number;   // £: card payments plus anything raised elsewhere
   loading: boolean;
 }
@@ -93,7 +96,7 @@ export interface EventStats {
 // admin gave by hand.
 export function useEventStats(raisedElsewhere = 0): EventStats {
   const [players, setPlayers] = useState({ golfers: 0, clubs: 0, loading: true });
-  const [paidPence, setPaidPence] = useState(0);
+  const [pence, setPence] = useState({ real: 0, test: 0 });
   useEffect(() => onSnapshot(collection(db, 'participants'), (snap) => {
     const clubs = new Set<string>();
     for (const d of snap.docs) {
@@ -103,13 +106,14 @@ export function useEventStats(raisedElsewhere = 0): EventStats {
     setPlayers({ golfers: snap.size, clubs: clubs.size, loading: false });
   }, () => setPlayers((s) => ({ ...s, loading: false }))), []);
   useEffect(() => onSnapshot(doc(db, 'settings', 'eventTotals'), (snap) => {
-    setPaidPence(Number(snap.get('raisedPence')) || 0);
-  }, () => setPaidPence(0)), []);
-  const paid = Math.floor(paidPence / 100);
+    setPence({ real: Number(snap.get('raisedPence')) || 0, test: Number(snap.get('testRaisedPence')) || 0 });
+  }, () => setPence({ real: 0, test: 0 })), []);
+  const paid = Math.floor(pence.real / 100);
   return {
     golfers: players.golfers,
     clubs: players.clubs,
     paid,
+    testPaid: Math.floor(pence.test / 100),
     raised: paid + (Number(raisedElsewhere) || 0),
     loading: players.loading,
   };

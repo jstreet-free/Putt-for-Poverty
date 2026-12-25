@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
-import { ArrowDown, ArrowUp, Calendar, CheckCircle, Heart, Plus, Quote, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Calendar, CheckCircle, Heart, CreditCard, Plus, Quote, RotateCcw, Save, Target, Trash2 } from 'lucide-react';
 import { auth } from '../../lib/firebase';
 import { EventSettings } from '../../types';
 import { subscribeToEventSettings, updateEventSettings, DEFAULT_EVENT_SETTINGS } from '../../lib/eventSettingsService';
 import { eventWindow, GRACE_HOURS } from '../../lib/roundRules';
 import { formatEventDates } from '../../lib/eventStage';
-import { DEFAULT_MOTIVATION_LINES, ROUND_PRICE_GBP, useEventStats } from '../../lib/eventPromo';
+import { formatDay } from '../../lib/roundsMap';
+import { DEFAULT_GOAL_GBP, DEFAULT_MOTIVATION_LINES, ROUND_PRICE_GBP, useEventStats } from '../../lib/eventPromo';
+import { inTestMode, testModeEnds } from '../../lib/testMode';
 
 // The Event Week dates, the lines that rotate under the Home countdown, and
 // money raised outside the app. Each card saves on its own.
@@ -29,16 +31,18 @@ export function AdminEventSettings() {
           <Calendar size={24} className="text-blue-600" />
           Event Settings
         </h2>
-        <p className="text-slate-500 font-medium text-sm">The Event Week dates, the countdown lines on the homepage, and money raised elsewhere.</p>
+        <p className="text-slate-500 font-medium text-sm">Payments, the Event Week dates, the countdown lines on the homepage, and the money raised.</p>
       </div>
 
       {loading ? (
         <div className="text-slate-400 font-bold p-8 text-center bg-white rounded-3xl border-2 border-slate-100">Loading...</div>
       ) : (
         <>
+          <PaymentsCard settings={settings} />
           <DatesCard settings={settings} />
           <LinesCard settings={settings} />
           <RaisedCard settings={settings} />
+          <GoalCard settings={settings} />
         </>
       )}
     </div>
@@ -48,19 +52,29 @@ export function AdminEventSettings() {
 function useSave() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState(false);
   const save = async (updates: Partial<EventSettings>) => {
     setSaving(true);
     setSaved(false);
-    await updateEventSettings(updates, auth.currentUser?.email || undefined);
-    setSaving(false);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
+    setError(false);
+    try {
+      await updateEventSettings(updates, auth.currentUser?.uid);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      console.error(err);
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
   };
-  return { saving, saved, save };
+  return { saving, saved, error, save };
 }
 
-function SaveButton({ disabled, saving, saved }: { disabled: boolean; saving: boolean; saved: boolean }) {
+function SaveButton({ disabled, saving, saved, error }: { disabled: boolean; saving: boolean; saved: boolean; error: boolean }) {
   return (
+    <>
+    {error && <p className="text-xs font-bold text-red-600">That couldn't be saved. Check your connection and try again.</p>}
     <button
       type="submit"
       disabled={disabled || saving}
@@ -69,6 +83,7 @@ function SaveButton({ disabled, saving, saved }: { disabled: boolean; saving: bo
       {saved ? <CheckCircle size={16} /> : <Save size={16} />}
       {saving ? 'Saving...' : saved ? 'Saved!' : 'Save Changes'}
     </button>
+    </>
   );
 }
 
@@ -81,7 +96,7 @@ const input = 'w-full bg-slate-50 border-2 border-slate-100 rounded-xl p-3 font-
 function DatesCard({ settings }: { settings: EventSettings }) {
   const [form, setForm] = useState({ startDate: settings.startDate, endDate: settings.endDate });
   useEffect(() => setForm({ startDate: settings.startDate, endDate: settings.endDate }), [settings.startDate, settings.endDate]);
-  const { saving, saved, save } = useSave();
+  const { save, ...status } = useSave();
 
   const week = eventWindow(form);
   const backwards = !!form.startDate && !!form.endDate && form.endDate.slice(0, 10) < form.startDate.slice(0, 10);
@@ -110,7 +125,7 @@ function DatesCard({ settings }: { settings: EventSettings }) {
         <div className="text-xs font-bold text-slate-600 bg-slate-50 rounded-xl p-3 space-y-1">
           <p>The homepage shows: <span className="text-slate-900">{formatEventDates(week.startDay, week.endDay)}</span></p>
           <p>
-            Rounds played from {week.startDay} to {week.endDay} count. Players can submit them until{' '}
+            Rounds played from {formatDay(week.startDay)} to {formatDay(week.endDay)} count. Players can submit them until{' '}
             {new Date(week.deadline).toLocaleString()}, a {GRACE_HOURS}-hour Grace Period after the last day.
           </p>
         </div>
@@ -118,7 +133,7 @@ function DatesCard({ settings }: { settings: EventSettings }) {
       <p className="text-[10px] text-slate-400 font-medium">
         Both dates are needed before anyone can submit a round. The homepage countdown runs to midnight UK time on the first day.
       </p>
-      <SaveButton disabled={!dirty || !week} saving={saving} saved={saved} />
+      <SaveButton disabled={!dirty || !week} {...status} />
     </form>
   );
 }
@@ -129,7 +144,7 @@ function LinesCard({ settings }: { settings: EventSettings }) {
   const stored = settings.motivationLines;
   const [lines, setLines] = useState<string[]>(stored ?? DEFAULT_MOTIVATION_LINES);
   useEffect(() => setLines(stored ?? DEFAULT_MOTIVATION_LINES), [stored]);
-  const { saving, saved, save } = useSave();
+  const { save, ...status } = useSave();
 
   const cleaned = lines.map((l) => l.trim()).filter(Boolean);
   const dirty = JSON.stringify(cleaned) !== JSON.stringify(stored ?? null);
@@ -192,7 +207,7 @@ function LinesCard({ settings }: { settings: EventSettings }) {
           <RotateCcw size={14} /> Starter lines
         </button>
       </div>
-      <SaveButton disabled={(!dirty && !!stored) || tooLong} saving={saving} saved={saved} />
+      <SaveButton disabled={(!dirty && !!stored) || tooLong} {...status} />
     </form>
   );
 }
@@ -202,7 +217,7 @@ function LinesCard({ settings }: { settings: EventSettings }) {
 function RaisedCard({ settings }: { settings: EventSettings }) {
   const [value, setValue] = useState(settings.raisedElsewhere?.toString() ?? '');
   useEffect(() => setValue(settings.raisedElsewhere?.toString() ?? ''), [settings.raisedElsewhere]);
-  const { saving, saved, save } = useSave();
+  const { save, ...status } = useSave();
   const stats = useEventStats(0);
 
   const amount = value.trim() === '' ? 0 : Number(value);
@@ -214,9 +229,9 @@ function RaisedCard({ settings }: { settings: EventSettings }) {
       <div className="space-y-1">
         <h3 className="font-black text-slate-800 uppercase tracking-tighter flex items-center gap-2"><Heart size={18} className="text-orange-500" /> Money raised</h3>
         <p className="text-xs font-medium text-slate-500">
-          The homepage shows "£ raised so far": card payments for rounds (£{ROUND_PRICE_GBP} each) plus what you enter here for donations and
-          sponsorship raised outside the app. Credits you give players by hand don't count. Card payments so far:{' '}
-          <b className="text-slate-800">£{stats.paid.toLocaleString('en-GB')}</b>.
+          The homepage shows "£ raised so far": real card payments for rounds (£{ROUND_PRICE_GBP} each) plus what you enter here for donations and
+          sponsorship raised outside the app. Credits you give players by hand don't count. Real card payments so far:{' '}
+          <b className="text-slate-800">£{stats.paid.toLocaleString('en-GB')}</b>. Test payments: £{stats.testPaid.toLocaleString('en-GB')}, never added to the total.
         </p>
       </div>
       <div className="space-y-1">
@@ -224,9 +239,86 @@ function RaisedCard({ settings }: { settings: EventSettings }) {
         <input type="number" min={0} step={1} value={value} onChange={(e) => setValue(e.target.value)} placeholder="0" className={input} />
       </div>
       {valid && (
-        <p className="text-xs font-bold text-slate-600">Homepage total: £{(stats.paid + Math.round(amount)).toLocaleString('en-GB')}{stats.paid + Math.round(amount) === 0 ? ' (hidden until it is above £0)' : ''}</p>
+        <p className="text-xs font-bold text-slate-600">Homepage total: £{(stats.paid + Math.round(amount)).toLocaleString('en-GB')}</p>
       )}
-      <SaveButton disabled={!dirty || !valid} saving={saving} saved={saved} />
+      <SaveButton disabled={!dirty || !valid} {...status} />
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+// Test Mode on or off. Real payments need the live Stripe key on the server
+// too; without it nobody can pay, so switching on early charges no one.
+function PaymentsCard({ settings }: { settings: EventSettings }) {
+  const test = inTestMode(settings);
+  const [ends, setEnds] = useState(testModeEnds(settings));
+  useEffect(() => setEnds(testModeEnds(settings)), [settings.testModeEnds]);
+  const { save, ...status } = useSave();
+
+  const turnOn = () => {
+    if (window.confirm(
+      `Turn on real payments? Players will be charged £${ROUND_PRICE_GBP} a round from now on, and the test mode bar goes away. `
+      + 'Rounds bought or given while testing stay on players\' accounts: take them back under Participants if they should start from zero.',
+    )) save({ realPayments: true });
+  };
+  const turnOff = () => {
+    if (window.confirm('Go back to test mode? Nobody will be charged real money, and the test mode bar comes back.')) save({ realPayments: false });
+  };
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); save({ testModeEnds: ends }); }} className={card}>
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="font-black text-slate-800 uppercase tracking-tighter flex items-center gap-2"><CreditCard size={18} className="text-emerald-600" /> Payments</h3>
+        <span className={`text-xs font-black px-3 py-1 rounded-full ${test ? 'bg-amber-200 text-amber-950' : 'bg-emerald-100 text-emerald-800'}`}>{test ? 'Test mode' : 'Real payments on'}</span>
+      </div>
+      {test ? (
+        <>
+          <p className="text-xs font-medium text-slate-500">
+            No real money can be taken. Everyone sees a bar saying so, with a countdown to the day below. That day is only a reminder: test mode goes on until you turn on real payments here.
+          </p>
+          <div className="space-y-1">
+            <label htmlFor="test-mode-ends" className={label}>Test mode ends</label>
+            <input id="test-mode-ends" type="date" required value={ends} onChange={(e) => setEnds(e.target.value)} className={input} />
+          </div>
+          <SaveButton disabled={!ends || ends === testModeEnds(settings)} {...status} />
+          <button type="button" onClick={turnOn} disabled={status.saving} className="w-full border-2 border-emerald-600 text-emerald-700 p-3 rounded-xl font-black uppercase text-sm hover:bg-emerald-50 disabled:opacity-50">
+            Turn on real payments
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-xs font-medium text-slate-500">Players are charged £{ROUND_PRICE_GBP} for each round.</p>
+          {status.error && <p className="text-xs font-bold text-red-600">That couldn't be saved. Try again.</p>}
+          <button type="button" onClick={turnOff} disabled={status.saving} className="w-full border-2 border-slate-200 text-slate-600 p-3 rounded-xl font-black uppercase text-sm hover:bg-slate-50 disabled:opacity-50">
+            Go back to test mode
+          </button>
+        </>
+      )}
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function GoalCard({ settings }: { settings: EventSettings }) {
+  const current = settings.goalGbp ?? DEFAULT_GOAL_GBP;
+  const [value, setValue] = useState(String(current));
+  useEffect(() => setValue(String(current)), [current]);
+  const { save, ...status } = useSave();
+  const goal = Number(value);
+  const valid = Number.isInteger(goal) && goal >= 1 && goal <= 10_000_000;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); save({ goalGbp: goal }); }} className={card}>
+      <div className="space-y-1">
+        <h3 className="font-black text-slate-800 uppercase tracking-tighter flex items-center gap-2"><Target size={18} className="text-emerald-600" /> Goal</h3>
+        <p className="text-xs font-medium text-slate-500">The homepage shows how close the money raised is to this.</p>
+      </div>
+      <div className="space-y-1">
+        <label htmlFor="goal" className={label}>Goal (£)</label>
+        <input id="goal" type="number" min={1} step={1} value={value} onChange={(e) => setValue(e.target.value)} className={input} />
+      </div>
+      <SaveButton disabled={!valid || goal === current} {...status} />
     </form>
   );
 }

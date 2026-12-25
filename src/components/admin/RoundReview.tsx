@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle, Clock, ExternalLink, Image as ImageIcon, Loader2, MapPin, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Clock, ExternalLink, Image as ImageIcon, Loader2, MapPin, Wrench, XCircle } from 'lucide-react';
 import { ReviewedRound } from '../../lib/eventAdmin';
 import { reviewRound } from '../../lib/roundsService';
 import { PinRoundButton } from './PinRoundButton';
 import { formatDay, playedAt } from '../../lib/roundsMap';
 import { TEE_LABEL, teePars } from '../../lib/tees';
 import { isValidHandicapIndex } from '../../lib/profile';
+import { RoundFix } from '../../types';
 
 // One Round as an admin checks it (CONTEXT.md: Round, Round Flag): the Card
 // Photo beside the holes, the flags with their reasons, and the decisions
@@ -14,6 +15,7 @@ import { isValidHandicapIndex } from '../../lib/profile';
 export function RoundStatusBadge({ status }: { status: ReviewedRound['round']['status'] }) {
   if (status === 'approved') return <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700"><CheckCircle size={11} /> Approved</span>;
   if (status === 'rejected') return <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-red-50 text-red-700"><XCircle size={11} /> Rejected</span>;
+  if (status === 'needs_fix') return <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-violet-50 text-violet-800"><Wrench size={11} /> Needs a fix</span>;
   return <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-50 text-amber-700"><Clock size={11} /> Waiting</span>;
 }
 
@@ -30,7 +32,7 @@ export function RoundReview({ reviewed, onOpenPlayer, onShowOnMap, pinned = fals
   const showOnMap = onShowOnMap && playedAt(reviewed) ? () => onShowOnMap(round.id) : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [rejecting, setRejecting] = useState(false);
+  const [asking, setAsking] = useState<'fix' | 'reject' | null>(null);
   const [reason, setReason] = useState('');
   const [returnCredit, setReturnCredit] = useState(true);
   const [hcpInput, setHcpInput] = useState(round.handicapOverride?.toString() ?? '');
@@ -40,7 +42,8 @@ export function RoundReview({ reviewed, onOpenPlayer, onShowOnMap, pinned = fals
     setError(null);
     try {
       await action();
-      setRejecting(false);
+      setAsking(null);
+      setReason('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
@@ -85,7 +88,7 @@ export function RoundReview({ reviewed, onOpenPlayer, onShowOnMap, pinned = fals
             </div>
           )}
           <p className="text-xs font-bold text-slate-500">
-            {round.courseName} · {round.datePlayed} · {TEE_LABEL[round.tee]}
+            {round.courseName} · {formatDay(round.datePlayed)} · {TEE_LABEL[round.tee]}
           </p>
           <p className="text-[11px] font-medium text-slate-400">
             Marker: {round.markerName}{round.markerCdh ? ` (CDH ${round.markerCdh})` : ''} · Submitted {new Date(round.submittedAt).toLocaleString()}
@@ -116,6 +119,13 @@ export function RoundReview({ reviewed, onOpenPlayer, onShowOnMap, pinned = fals
           Rejected: {round.rejection.reason} · credit {round.rejection.creditReturned ? 'returned' : 'kept'}
         </p>
       )}
+
+      {round.status === 'needs_fix' && round.fix && (
+        <p className="text-xs font-bold text-violet-900 bg-violet-50 rounded-xl px-3 py-2">
+          Sent back to the player on {new Date(round.fix.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}: {round.fix.reason}
+        </p>
+      )}
+      {round.fixes?.map((f) => <FixNote key={f.sentBackAt} fix={f} round={round} />)}
 
       <div className="grid grid-cols-1 lg:grid-cols-[200px_1fr] gap-4">
         {/* Proof */}
@@ -179,9 +189,18 @@ export function RoundReview({ reviewed, onOpenPlayer, onShowOnMap, pinned = fals
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />} Approve
               </button>
             )}
+            {round.status === 'submitted' && (
+              <button
+                disabled={busy}
+                onClick={() => setAsking((v) => (v === 'fix' ? null : 'fix'))}
+                className="flex items-center gap-1.5 bg-violet-50 text-violet-800 px-4 py-2 rounded-xl font-black text-xs uppercase hover:bg-violet-100 disabled:opacity-50"
+              >
+                <Wrench size={14} /> Needs a fix…
+              </button>
+            )}
             <button
               disabled={busy}
-              onClick={() => setRejecting((v) => !v)}
+              onClick={() => setAsking((v) => (v === 'reject' ? null : 'reject'))}
               className="flex items-center gap-1.5 bg-red-50 text-red-700 px-4 py-2 rounded-xl font-black text-xs uppercase hover:bg-red-100 disabled:opacity-50"
             >
               <XCircle size={14} /> Reject…
@@ -207,7 +226,30 @@ export function RoundReview({ reviewed, onOpenPlayer, onShowOnMap, pinned = fals
             </div>
           </div>
 
-          {rejecting && (
+          {asking === 'fix' && (
+            <div className="bg-violet-50 rounded-2xl p-3 space-y-2">
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={300}
+                rows={2}
+                aria-label="What the player should fix"
+                placeholder="What to fix, e.g. the card photo is blurry, please take it again"
+                className="w-full bg-white border-2 border-violet-200 rounded-xl p-2 text-sm font-medium outline-none focus:border-violet-500"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-slate-600">The player corrects it and sends it back. It doesn't use another credit.</p>
+                <button
+                  disabled={busy || reason.trim().length < 3}
+                  onClick={() => run(() => reviewRound({ roundId: round.id, decision: 'fix', reason }))}
+                  className="bg-violet-700 text-white px-4 py-2 rounded-xl font-black text-xs uppercase hover:bg-violet-800 disabled:opacity-50"
+                >
+                  Send back
+                </button>
+              </div>
+            </div>
+          )}
+          {asking === 'reject' && (
             <div className="bg-red-50/60 rounded-2xl p-3 space-y-2">
               <textarea
                 value={reason}
@@ -236,6 +278,28 @@ export function RoundReview({ reviewed, onOpenPlayer, onShowOnMap, pinned = fals
           {error && <p className="text-xs font-bold text-red-600">{error}</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+// What a corrected round said before, so a change of score is never missed.
+function FixNote({ fix, round }: { fix: RoundFix; round: ReviewedRound['round'] }) {
+  const { before } = fix;
+  const changes = [
+    ...before.strokes.flatMap((s, i) => (s === round.strokes[i] ? [] : [`hole ${i + 1}: ${s ?? '–'} → ${round.strokes[i] ?? '–'}`])),
+    ...(before.courseName !== round.courseName ? [`course was ${before.courseName}`] : []),
+    ...(before.datePlayed !== round.datePlayed ? [`date was ${before.datePlayed}`] : []),
+    ...(before.markerName !== round.markerName ? [`marker was ${before.markerName}`] : []),
+  ];
+  return (
+    <div className="text-xs font-bold text-violet-900 bg-violet-50 rounded-xl px-3 py-2 space-y-0.5">
+      <p>Asked for a fix: {fix.reason}</p>
+      <p>
+        Compared with now: {changes.length ? changes.join(', ') : 'the scores and details are the same'}.{' '}
+        {before.cardPhotoUrl !== round.cardPhotoUrl
+          ? <a href={before.cardPhotoUrl} target="_blank" rel="noreferrer" className="underline">New card photo; see the old one</a>
+          : 'Same card photo.'}
+      </p>
     </div>
   );
 }
