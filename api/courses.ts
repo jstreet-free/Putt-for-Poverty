@@ -14,8 +14,11 @@ import { HttpError, sendError } from './_lib/http.js';
 //                         from an admin it is checked. A map course already
 //                         in the list is returned rather than added twice.
 //
-// Checking, editing and deleting courses are admin writes straight to
-// Firestore (see firestore.rules, courses).
+//   'delete' { courseId }  admin only. Refused while any round was played there:
+//                         without its course a round has no points.
+//
+// Checking and editing courses are admin writes straight to Firestore (see
+// firestore.rules, courses).
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -71,8 +74,30 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json(result);
     }
 
-    throw new HttpError(400, "action must be 'near' or 'add'.");
+    if (body.action === 'delete') {
+      if (!(await isAdminCaller(caller))) throw new HttpError(403, 'Only an admin can do that.');
+      return res.status(200).json(await deleteCourse(body.courseId));
+    }
+
+    throw new HttpError(400, "action must be 'near', 'add' or 'delete'.");
   } catch (err) {
     sendError(res, err);
   }
+}
+
+// Exported for test/rounds.emulator.ts. Reads the course's rounds in the same
+// transaction, so one submitted at that moment still stops it.
+export async function deleteCourse(courseId: unknown) {
+  if (typeof courseId !== 'string' || !courseId || courseId.length > 200 || courseId.includes('/')) {
+    throw new HttpError(400, 'courseId is required.');
+  }
+  const ref = db.collection('courses').doc(courseId);
+  await db.runTransaction(async (tx) => {
+    const [, rounds] = await Promise.all([tx.get(ref), tx.get(db.collection('rounds').where('courseId', '==', courseId))]);
+    if (rounds.size > 0) {
+      throw new HttpError(409, `${rounds.size} round${rounds.size === 1 ? ' was' : 's were'} played here, so this course can't be deleted. Those rounds would lose their points.`);
+    }
+    tx.delete(ref);
+  });
+  return { ok: true };
 }

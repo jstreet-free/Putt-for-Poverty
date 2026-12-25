@@ -35,8 +35,8 @@ export function CountdownStrip() {
     before: { text: <>Event Week tees off in <b className="tabular-nums">{short(left)}</b></>, cta: 'Join now', to: '/register' },
     during: { text: <>The Event Week is on: <b>{Math.max(1, Math.ceil(left / 86400000))} day{Math.ceil(left / 86400000) <= 1 ? '' : 's'}</b> left to play</>, cta: 'Buy a round', to: '/register' },
     grace: { text: <>Last chance to submit your rounds: <b className="tabular-nums">{short(left)}</b> left</>, cta: 'My Rounds', to: '/my-rounds' },
-    closed: { text: <>The Event Week is over. Results coming soon.</>, cta: 'The players', to: '/players' },
-    results: { text: <>The results are in!</>, cta: 'See them', to: '/players' },
+    closed: { text: <>The Event Week is over. Results coming soon.</>, cta: 'Leaderboard', to: '/leaderboard' },
+    results: { text: <>The results are in!</>, cta: 'See them', to: '/leaderboard' },
   }[t.stage];
   if (!content) return null;
 
@@ -53,7 +53,7 @@ export function CountdownStrip() {
             <FlaskConical size={11} /> Test dates
           </span>
         )}
-        <p className="flex-1 min-w-0 truncate font-medium">{content.text}</p>
+        <p className="flex-1 min-w-0 leading-snug font-medium">{content.text}</p>
         <Link to={content.to} className="shrink-0 inline-flex items-center gap-1 bg-white text-emerald-800 font-black text-xs uppercase px-3 py-1 rounded-full hover:bg-emerald-50">
           {content.cta} <ArrowRight size={13} />
         </Link>

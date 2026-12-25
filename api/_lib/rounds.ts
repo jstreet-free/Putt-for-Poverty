@@ -1,6 +1,7 @@
 import { HttpError } from './http.js';
 import { isValidCdhNumber } from './profile.js';
 import { validateMarkerName, validateStrokes } from './roundRules.js';
+import { TeeData } from './tees.js';
 
 // Reading a Round submission from the request. Pure, so tests can load it;
 // api/rounds.ts does everything that needs the database.
@@ -14,6 +15,12 @@ export interface RoundSubmission {
   markerCdh?: string;
   igolfScreenshotUrl?: string;
   checkInId?: string;
+  // Made up once per round by the form, so sending the same round twice (a
+  // reply lost to bad signal) takes one credit, not two.
+  submissionId?: string;
+  // Slope, course rating and stroke index as printed on the scorecard, when
+  // the course doesn't have them yet. Never blocks a round.
+  courseDetails?: TeeData;
 }
 
 // Folders in Firebase Storage a player uploads round pictures to; see
@@ -64,6 +71,15 @@ export function parseRoundSubmission(body: any, uid: string): RoundSubmission {
     igolfScreenshotUrl = body.igolfScreenshotUrl;
   }
 
+  const submissionId = body?.submissionId ? shortId(body.submissionId, 'The submission') : undefined;
+
+  // Only the shape is read here; api/rounds.ts checks it against the course's
+  // pars and drops it if it doesn't fit, because it's optional.
+  const d = body?.courseDetails;
+  const courseDetails = d && typeof d === 'object' && Array.isArray(d.strokeIndex) && d.strokeIndex.length === 18
+    ? { strokeIndex: d.strokeIndex, slope: d.slope, courseRating: d.courseRating } as TeeData
+    : undefined;
+
   const checkInId = body?.checkInId ? shortId(body.checkInId, 'The check-in') : undefined;
 
   return {
@@ -75,5 +91,7 @@ export function parseRoundSubmission(body: any, uid: string): RoundSubmission {
     ...(markerCdh ? { markerCdh } : {}),
     ...(igolfScreenshotUrl ? { igolfScreenshotUrl } : {}),
     ...(checkInId ? { checkInId } : {}),
+    ...(courseDetails ? { courseDetails } : {}),
+    ...(submissionId ? { submissionId } : {}),
   };
 }

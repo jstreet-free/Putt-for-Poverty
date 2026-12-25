@@ -114,7 +114,8 @@ service cloud.firestore {
       // until the results are published. (An old record may still carry a
       // score until scripts/remove-participant-scores.ts runs; it can be
       // left alone or removed, never added or changed.)
-      allow create: if (!('score' in incoming()) && isAdmin()) ||
+      // Nor does anyone's location: it can be removed, never added.
+      allow create: if (!incoming().keys().hasAny(['score', 'location', 'currentLocation']) && isAdmin()) ||
                      (isOwner(userId) &&
                      isValidId(userId) &&
                      isValidParticipant(incoming()) &&
@@ -125,7 +126,8 @@ service cloud.firestore {
                      incoming().get('role', 'user') == 'user');
 
       allow update: if (isAdmin() &&
-                       (!('score' in incoming()) || !incoming().diff(existing()).affectedKeys().hasAny(['score']))) ||
+                       !incoming().diff(existing()).addedKeys().hasAny(['score', 'location', 'currentLocation']) &&
+                       !incoming().diff(existing()).changedKeys().hasAny(['score', 'location', 'currentLocation'])) ||
                     (isOwner(userId) &&
                      isValidParticipant(incoming()) &&
                      incoming().diff(existing()).affectedKeys().hasOnly([
@@ -158,6 +160,23 @@ service cloud.firestore {
     match /publishedResults/{eventId} {
       allow read: if true;
       allow write: if false;
+    }
+
+    // The two public leaderboards, written by the server after each decision
+    // (api/_lib/boardStore.ts). It chooses what they show: no points on the
+    // main one. What they're worked out from (boardState) stays admin-only.
+    match /leaderboards/{boardId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // A player's own badges and latest leaderboard move. They only ever
+    // write which move they have watched.
+    match /playerProgress/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow update: if isOwner(userId) &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['seenAt']) &&
+                    incoming().seenAt is string && incoming().seenAt.size() <= 40;
     }
 
     // --- Analytics (Daily App Usage tab) ---
@@ -227,7 +246,8 @@ service cloud.firestore {
                     incoming().checked is bool &&
                     (!('postcode' in incoming()) || (incoming().postcode is string && incoming().postcode.size() <= 12)) &&
                     validTees(incoming());
-      allow delete: if isAdmin();
+      // POST /api/courses 'delete': it checks no round was played there.
+      allow delete: if false;
     }
 
     // --- Event Week rounds ---
@@ -237,6 +257,16 @@ service cloud.firestore {
     match /rounds/{roundId} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow write: if false;
+    }
+
+    // The round a player is still filling in, so it follows them to another
+    // phone. Nothing here counts until /api/rounds accepts it.
+    match /roundDrafts/{userId} {
+      allow get, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) &&
+                            incoming().keys().hasOnly(['data', 'updatedAt']) &&
+                            incoming().data is string && incoming().data.size() <= 10000 &&
+                            incoming().updatedAt is string && incoming().updatedAt.size() <= 40;
     }
 
     // A player's "I'm teeing off" Check-in: where their phone was, stamped

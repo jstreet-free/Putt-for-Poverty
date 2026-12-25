@@ -9,7 +9,7 @@
 // round and its course, never stored, so a course checked later scores its
 // rounds with no extra step.
 
-import { CourseLike, TeeData, TeeKey, eventReadiness, sum, teePars } from './tees';
+import { CourseLike, TeeData, TeeKey, sum, teePars, teeReady } from './tees';
 
 // World Handicap System allowance for individual Stableford.
 export const PLAYING_ALLOWANCE = 0.95;
@@ -64,8 +64,8 @@ export interface ScoredRound {
   total: number;
 }
 
-// A whole round's score, or null when it can't be scored: the course isn't
-// Event-Ready, or the card doesn't have 18 holes.
+// A whole round's score, or null when it can't be scored: the course hasn't
+// been checked, the Tee played isn't complete, or the card isn't 18 holes.
 export function scoreRound(input: {
   strokes: (number | null)[];
   handicapIndex: number;
@@ -74,7 +74,7 @@ export function scoreRound(input: {
   tee: TeeKey;
 }): ScoredRound | null {
   const { course, tee: key, strokes } = input;
-  if (!eventReadiness(course).ready) return null;
+  if (!teeReady(course, key)) return null;
   const tee = course.tees?.[key];
   if (!tee || strokes.length !== course.holes) return null;
 

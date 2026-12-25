@@ -10,6 +10,7 @@ export type VerificationStatus = 'pending' | 'verified' | 'rejected';
 export interface Verification {
   status: VerificationStatus;
   reason?: string;
+  handicap?: number;   // the handicap index an admin checked when verifying
   reviewedBy?: string;
   reviewedAt?: string;
 }
@@ -22,7 +23,7 @@ export interface ProfileLike {
   handicap?: unknown;
   cdhNumber?: unknown;
   membershipProofUrl?: unknown;
-  verification?: { status?: unknown; reason?: unknown } | null;
+  verification?: { status?: unknown; reason?: unknown; handicap?: unknown } | null;
 }
 
 // World Handicap System limits for a handicap index.
@@ -79,6 +80,13 @@ export function missingProfileFields(p: ProfileLike | null | undefined): string[
 
 export function isCompleteProfile(p: ProfileLike | null | undefined): boolean {
   return missingProfileFields(p).length === 0;
+}
+
+// The handicap index an admin accepted, for a Verified player; null if the
+// player isn't verified, or was before this was recorded.
+export function verifiedHandicap(p: ProfileLike | null | undefined): number | null {
+  const v = p?.verification;
+  return v?.status === 'verified' && typeof v.handicap === 'number' ? v.handicap : null;
 }
 
 // Where a player stands: 'incomplete' until the profile is complete, then

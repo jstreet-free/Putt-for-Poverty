@@ -27,7 +27,8 @@ export type FlagCode =
   | 'no-igolf'             // 5
   | 'course-not-ready'     // 6
   | 'marker-mismatch'      // 7
-  | 'self-marked';         // 7
+  | 'self-marked'          // 7
+  | 'handicap-changed';    // 8
 
 export interface RoundFlag {
   code: FlagCode;
@@ -45,11 +46,16 @@ export interface FlagRound {
   igolfScreenshotUrl?: string;
   markerName: string;
   markerCdh?: string;
+  handicapIndex?: number;           // what the round is scored with
+  verifiedHandicap?: number;        // what an admin had accepted when it was sent
+  handicapOverride?: number;        // an admin's figure for this round
+  scorable?: boolean;               // the Tee played is ready to score
   points?: number | null;           // Stableford total; null when not scorable yet
 }
 
 export interface FlagContext {
   home: Point | null;                                      // the player's Home Club
+  verifiedHandicap?: number | null;                        // the player's handicap an admin accepted
   courses: Map<string, Partial<Point> & { ready: boolean }>;
   players: { userId: string; name: string; cdhNumber?: string }[];
   rounds: FlagRound[];                                     // everyone's rounds in the event
@@ -135,9 +141,9 @@ export function roundFlags(round: FlagRound, ctx: FlagContext): RoundFlag[] {
     flags.push({ code: 'no-igolf', message: 'No My England Golf screenshot of this round.' });
   }
 
-  // 6. Course not Event-Ready, so the round can't be scored yet.
-  if (!course?.ready) {
-    flags.push({ code: 'course-not-ready', message: 'The course is not ready for the Event Week yet: check it and its tees.' });
+  // 6. The Tee played isn't ready, so the round can't be scored yet.
+  if (!(round.scorable ?? course?.ready)) {
+    flags.push({ code: 'course-not-ready', message: "No points yet: check this course and its tees under Courses." });
   }
 
   // 7. The Marker.
@@ -160,6 +166,17 @@ export function roundFlags(round: FlagRound, ctx: FlagContext): RoundFlag[] {
         });
       }
     }
+  }
+
+  // 8. A handicap no admin has accepted. An override on the round, or
+  // accepting the player's new figure, settles it.
+  const accepted = round.verifiedHandicap ?? ctx.verifiedHandicap;
+  if (typeof round.handicapIndex === 'number' && typeof accepted === 'number' && round.handicapOverride === undefined &&
+      round.handicapIndex !== accepted && round.handicapIndex !== ctx.verifiedHandicap) {
+    flags.push({
+      code: 'handicap-changed',
+      message: `Played off handicap index ${round.handicapIndex}, but ${accepted} was checked. Accept the new one on their profile, or set the handicap for this round.`,
+    });
   }
 
   return flags;

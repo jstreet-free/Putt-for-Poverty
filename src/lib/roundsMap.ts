@@ -13,7 +13,7 @@ export function playedAt({ round, course }: Pick<ReviewedRound, 'round' | 'cours
   return null;
 }
 
-const TIERS: Round['status'][] = ['approved', 'submitted', 'rejected'];
+const TIERS: Round['status'][] = ['approved', 'submitted', 'needs_fix', 'rejected'];
 
 // The one round that stands for a player: their Best Round, picked as the
 // Ranking picks it. Without an approved one, the best (or, unscored, the

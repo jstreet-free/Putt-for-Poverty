@@ -2,10 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { useCourses } from './courses';
-import { AppUser, Course, Participant, Round } from '../types';
+import { AppUser, Course, EventSettings, Participant, Round } from '../types';
 import { ScoredRound, scoreRound } from './eventScoring';
 import { FlagContext, RoundFlag, roundFlags } from './roundFlags';
-import { eventReadiness } from './tees';
+import { eventReadiness, teeReady } from './tees';
+import { verifiedHandicap } from './profile';
+import { eventWindow } from './roundRules';
+import { subscribeToEventSettings } from './eventSettingsService';
 import { Ranking, buildRanking } from './results';
 import { pinnedRoundIds } from './pinnedRounds';
 
@@ -28,6 +31,7 @@ export interface EventAdminData {
   participants: Map<string, Participant>;
   courses: Map<string, Course>;
   pinnedRounds: Set<string>;  // round ids kept on the Rounds map by an admin
+  week: { startDay: string; endDay: string } | null; // rounds outside it don't count
   ranking: Ranking;           // everyone, verified or not, as admins see it
 }
 
@@ -48,8 +52,11 @@ export function useEventAdminData(): EventAdminData {
   const notes = useCollection<{ id: string; pinnedRounds?: string[] }>('adminNotes');
   const pinnedRounds = useMemo(() => pinnedRoundIds(notes.items), [notes.items]);
   const { byId: courses, loading: coursesLoading } = useCourses();
+  const [settings, setSettings] = useState<EventSettings | null>(null);
+  useEffect(() => subscribeToEventSettings(setSettings), []);
 
   return useMemo(() => {
+    const week = eventWindow(settings);
     const userMap = new Map(users.items.map((u) => [u.id, u]));
     const courseInfo: FlagContext['courses'] = new Map(
       [...courses].map(([id, c]) => [id, { lat: c.lat, lng: c.lng, ready: eventReadiness(c).ready }]),
@@ -64,7 +71,7 @@ export function useEventAdminData(): EventAdminData {
         : null;
       const user = userMap.get(round.userId);
       const home = typeof user?.clubLat === 'number' && typeof user?.clubLng === 'number' ? { lat: user.clubLat, lng: user.clubLng } : null;
-      const flags = roundFlags({ ...round, points: scored?.total ?? null }, { home, courses: courseInfo, players, rounds: flagRounds });
+      const flags = roundFlags({ ...round, scorable: !!course && teeReady(course, round.tee), points: scored?.total ?? null }, { home, verifiedHandicap: verifiedHandicap(user), courses: courseInfo, players, rounds: flagRounds });
       return { round, course, scored, flags };
     });
 
@@ -73,16 +80,17 @@ export function useEventAdminData(): EventAdminData {
     for (const list of byUser.values()) list.sort((a, b) => b.round.datePlayed.localeCompare(a.round.datePlayed));
 
     return {
-      loading: rounds.loading || users.loading || participants.loading || coursesLoading,
+      loading: rounds.loading || users.loading || participants.loading || coursesLoading || !settings,
+      week,
       rounds: reviewed,
       byUser,
       users: userMap,
       participants: new Map(participants.items.map((p) => [p.id, p])),
       courses,
       pinnedRounds,
-      ranking: buildRanking({ rounds: rounds.items, players: userMap, courses, verifiedOnly: false }),
+      ranking: buildRanking({ rounds: rounds.items, players: userMap, courses, week, verifiedOnly: false }),
     };
-  }, [rounds.items, users.items, participants.items, courses, pinnedRounds, rounds.loading, users.loading, participants.loading, coursesLoading]);
+  }, [rounds.items, users.items, participants.items, courses, pinnedRounds, settings, rounds.loading, users.loading, participants.loading, coursesLoading]);
 }
 
 // An admin's free-text note about a player (adminNotes/{uid}, admin only).

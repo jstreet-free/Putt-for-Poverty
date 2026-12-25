@@ -1,17 +1,20 @@
 import { AlertTriangle, CheckCircle, Clock, Loader2, ShieldCheck, XCircle } from 'lucide-react';
-import { ProfileLike, Verification, missingProfileFields, verificationStatus } from '../../lib/profile';
+import { ProfileLike, Verification, missingProfileFields, verificationStatus, verifiedHandicap } from '../../lib/profile';
 
 // Check the CDH number and Handicap Proof against England Golf, then verify
 // or reject with a reason the player will see.
-export function VerificationBox({ user, busy, rejectReason, onRejectReasonChange, onVerify, onReject }: {
+export function VerificationBox({ user, busy, rejectReason, onRejectReasonChange, onVerify, onReject, onAcceptHandicap }: {
   user: ProfileLike & { verification?: Verification };
   busy: boolean;
   rejectReason: string;
   onRejectReasonChange: (v: string) => void;
   onVerify: () => void;
   onReject: () => void;
+  onAcceptHandicap: (handicap: number) => void;
 }) {
   const status = verificationStatus(user);
+  const checked = verifiedHandicap(user);
+  const current = user.handicap;
 
   return (
     <div className="border-t border-slate-100 pt-6 space-y-4">
@@ -34,6 +37,20 @@ export function VerificationBox({ user, busy, rejectReason, onRejectReasonChange
             <div className="flex items-center gap-2 bg-emerald-50 border-2 border-emerald-200 text-emerald-700 px-4 py-3 rounded-2xl font-black text-sm">
               <CheckCircle size={18} />
               VERIFIED{user.verification?.reviewedAt ? ` · ${new Date(user.verification.reviewedAt).toLocaleDateString()}` : ''}
+            </div>
+          )}
+          {status === 'verified' && checked !== null && typeof current === 'number' && current !== checked && (
+            <div className="bg-amber-50 border-2 border-amber-200 text-amber-900 px-4 py-3 rounded-2xl text-sm space-y-2">
+              <p className="font-bold">
+                They changed their handicap index from {checked} (checked) to {current}. Rounds played off {current} are flagged until you accept it.
+              </p>
+              <button
+                onClick={() => onAcceptHandicap(current)}
+                disabled={busy}
+                className="flex items-center gap-1.5 bg-amber-500 text-white px-4 py-2 rounded-xl font-black text-xs uppercase hover:bg-amber-600 disabled:opacity-50"
+              >
+                <CheckCircle size={14} /> Accept {current}
+              </button>
             </div>
           )}
           {status === 'rejected' && (

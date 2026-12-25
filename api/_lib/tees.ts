@@ -18,6 +18,12 @@ export interface TeeData {
   courseRating: number;  // one decimal, e.g. 70.4
 }
 
+// A Tee a player copied from the scorecard with their round (roundId).
+export interface SuggestedTee extends TeeData {
+  roundId: string;
+  at: string;
+}
+
 export type CourseTees = Partial<Record<TeeKey, TeeData>>;
 
 export interface CourseLike {
@@ -90,7 +96,13 @@ export function validateTee(tee: unknown, course: { holes: number; pars: number[
   return null;
 }
 
-// Whether rounds on this course can be scored in the Event Week, and if not,
+// Whether rounds from one Tee can be scored: an 18-hole course an admin has
+// checked, with that Tee complete. The other Tee can still be missing.
+export function teeReady(course: CourseLike, key: TeeKey): boolean {
+  return course.holes === 18 && !!course.checked && validateTee(course.tees?.[key], course) === null;
+}
+
+// Whether a course is fully ready for the Event Week (both Tees), and if not,
 // what an admin still has to do, in words they read.
 export function eventReadiness(course: CourseLike): { ready: boolean; missing: string[] } {
   const missing: string[] = [];

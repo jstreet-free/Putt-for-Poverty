@@ -8,7 +8,8 @@ import {
 } from 'firebase/firestore';
 import { setUserRole } from '../lib/adminRoles';
 import { Verification, verificationStatus, normalisePostcode } from '../lib/profile';
-import { rejectPlayer, verifyPlayer } from '../lib/verification';
+import { acceptHandicap, rejectPlayer, verifyPlayer } from '../lib/verification';
+import { refreshLeaderboards } from '../lib/roundsService';
 import { AdjustRounds } from '../components/admin/AdjustRounds';
 import { VerificationBox } from '../components/admin/VerificationBox';
 import {
@@ -176,6 +177,18 @@ export function AdminUsers() {
     }
   };
 
+  const handleAcceptHandicap = async (u: AdminParticipant, handicap: number) => {
+    setVerifying(prev => ({ ...prev, [u.id]: true }));
+    try {
+      await acceptHandicap(u.id, handicap);
+      applyLocally(u.id, { verification: { ...u.verification!, handicap } });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${u.id}`);
+    } finally {
+      setVerifying(prev => ({ ...prev, [u.id]: false }));
+    }
+  };
+
   const startEdit = (u: AdminParticipant) => {
     setEditForm({
       name: u.name || '',
@@ -207,6 +220,7 @@ export function AdminUsers() {
         const { email, emailLower, clubPostcode, cdhNumber, ...publicUpdates } = updates;
         await updateDoc(doc(db, 'participants', selectedUser.id), publicUpdates);
       }
+      void refreshLeaderboards();
       const merged = { ...selectedUser, ...updates };
       setUsers((prev) => prev.map((x) => (x.id === selectedUser.id ? merged : x)));
       setSelectedUser(merged);
@@ -240,6 +254,7 @@ export function AdminUsers() {
     setRowBusy((prev) => ({ ...prev, [u.id]: true }));
     try {
       await setDoc(doc(db, 'users', u.id), { status: newStatus }, { merge: true });
+      void refreshLeaderboards();
       const merged = { ...u, status: newStatus };
       setUsers((prev) => prev.map((x) => (x.id === u.id ? merged : x)));
       if (selectedUser?.id === u.id) setSelectedUser(merged);
@@ -258,6 +273,7 @@ export function AdminUsers() {
       if (u.isParticipant) {
         await deleteDoc(doc(db, 'participants', u.id));
       }
+      void refreshLeaderboards();
       setUsers((prev) => prev.filter((x) => x.id !== u.id));
       if (selectedUser?.id === u.id) setSelectedUser(null);
     } catch (err) {
@@ -611,6 +627,7 @@ export function AdminUsers() {
                 onRejectReasonChange={setRejectReason}
                 onVerify={() => handleVerify(selectedUser)}
                 onReject={() => handleReject(selectedUser)}
+                onAcceptHandicap={(h) => handleAcceptHandicap(selectedUser, h)}
               />
             </motion.div>
           </div>
