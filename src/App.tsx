@@ -7,6 +7,7 @@ import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { CountdownStrip } from './components/CountdownStrip';
 import { TestModeBar } from './components/TestModeBar';
+import { ScrollToTop } from './components/ScrollToTop';
 import { Home } from './pages/Home';
 import { Register } from './pages/Register';
 import { Leaderboard } from './pages/Leaderboard';
@@ -105,6 +106,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
       <Navbar user={user} userDoc={userDoc} participant={participant} />
       <main className="flex-1 pt-16 pb-20 px-4 md:px-0">
+        <ScrollToTop />
         <TestModeBar />
         <CountdownStrip />
         <AnimatePresence mode="wait">
