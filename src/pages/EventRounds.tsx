@@ -240,7 +240,7 @@ function PlayAgain({ credits }: { credits: number }) {
       <div>
         <p className="text-lg font-black">Think you can beat it?</p>
         <p className="text-sm font-medium text-orange-50">
-          Your best round decides your place, and every round adds to your fun total. {credits > 0
+          Your best round decides your place, and every round adds to your Points Race total. {credits > 0
             ? `You've got ${credits} credit${credits === 1 ? '' : 's'} left.`
             : `Another round is another £${ROUND_PRICE_GBP} for the kids of Nechells.`}
         </p>

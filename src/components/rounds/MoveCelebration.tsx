@@ -11,7 +11,7 @@ import { BadgeIcon } from './Badges';
 
 // After a round is approved: the next time the player opens the site they
 // watch their row climb past everyone they overtook. If they didn't pass
-// anyone, their fun total climbs instead. Shown once.
+// anyone, their Points Race total climbs instead. Shown once.
 
 const PAGES = ['/', '/leaderboard', '/players', '/my-rounds'];
 
@@ -182,7 +182,7 @@ function FunLine({ move, uid, fun, withTotal }: { move: Move; uid: string; fun: 
   return (
     <p className="text-slate-600 font-medium text-center">
       {withTotal && <>Your total for the week is now <b className="text-slate-900">{move.pointsTo} points</b>. </>}
-      {next && <>{next.points} more point{next.points === 1 ? '' : 's'} and you pass <b className="text-slate-900">{next.name}</b> on the fun board.</>}
+      {next && <>{next.points} more point{next.points === 1 ? '' : 's'} and you pass <b className="text-slate-900">{next.name}</b> in the Points Race.</>}
     </p>
   );
 }

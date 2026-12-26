@@ -3,12 +3,12 @@ import { BadgeId, earnedBadges } from './badges.js';
 import { RankingWeek, ResultPlayer, ResultRound, buildRanking, inWeek } from './results.js';
 import { CourseLike } from './tees.js';
 
-// Works out both public leaderboards (CONTEXT.md: Leaderboard, Fun Board),
+// Works out both public leaderboards (CONTEXT.md: Leaderboard, Points Race),
 // everyone's badges, and what changed for each player since last time. Pure:
 // boardStore.ts reads the database and saves the result.
 //
 // What is public is chosen here. The Leaderboard carries places and no
-// points; the Fun Board carries a player's points only from their second
+// points; the Points Race carries a player's points only from their second
 // approved round, because with one round the total would be their best score.
 
 export const FUN_POINTS_FROM_ROUND = 2;
@@ -51,7 +51,7 @@ export interface PublicBoards {
 export interface Standing {
   position: number;
   rounds: number;
-  points: number; // the Fun Board total
+  points: number; // the Points Race total
   best: number;   // Best Round
 }
 

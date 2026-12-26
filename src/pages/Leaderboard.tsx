@@ -14,10 +14,10 @@ import { PlayerAvatar } from '../components/PlayerAvatar';
 
 // Leaderboards (CONTEXT.md), open to anyone. The Leaderboard shows places by
 // Best Round and no points, so nobody can work out what they need to win.
-// The Fun Board adds up every approved round. Once an admin publishes the
+// The Points Race adds up every approved round. Once an admin publishes the
 // results, they come first.
 
-type Tab = 'results' | 'main' | 'fun' | 'players';
+type Tab = 'results' | 'main' | 'points' | 'players';
 
 export function Leaderboard({ user, start = 'main' }: { user: FirebaseUser | null; start?: Tab }) {
   const results = usePublishedResults();
@@ -26,7 +26,7 @@ export function Leaderboard({ user, start = 'main' }: { user: FirebaseUser | nul
   const tabs: { id: Tab; label: string }[] = [
     ...(results ? [{ id: 'results' as const, label: 'Results' }] : []),
     { id: 'main', label: 'Leaderboard' },
-    { id: 'fun', label: 'Just for fun' },
+    { id: 'points', label: 'Points Race' },
     { id: 'players', label: 'Players' },
   ];
   const tab = tabs.find((t) => t.id === asked)?.id ?? (results && start === 'main' ? 'results' : start);
@@ -43,7 +43,7 @@ export function Leaderboard({ user, start = 'main' }: { user: FirebaseUser | nul
         ))}
       </div>
       {tab === 'results' && results && <ResultsView results={results} />}
-      {(tab === 'main' || tab === 'fun') && <Boards uid={user?.uid} fun={tab === 'fun'} />}
+      {(tab === 'main' || tab === 'points') && <Boards uid={user?.uid} fun={tab === 'points'} />}
       {tab === 'players' && <PlayersList user={user} />}
     </div>
   );
@@ -101,7 +101,7 @@ export function FunBoard({ rows, uid, mine }: { rows: FunRow[]; uid?: string; mi
   const next = uid && mine && mine.rounds > 0 ? pointsToNext(rows, uid, mine.points) : null;
   return (
     <div className="space-y-4">
-      <p className="text-slate-600 font-medium text-center">Every approved round adds its points here. It's just for fun: the more you play, the higher you climb.</p>
+      <p className="text-slate-600 font-medium text-center">Every approved round adds its points here, so the more you play, the higher you climb. The winner is decided on the Leaderboard.</p>
       {mine && mine.rounds > 0 && (
         <div className="bg-emerald-700 text-white rounded-3xl p-5 flex flex-wrap items-center justify-between gap-3">
           <p><span className="text-4xl font-black tabular-nums">{mine.points}</span> <span className="font-bold">points from {mine.rounds} round{mine.rounds === 1 ? '' : 's'}</span></p>

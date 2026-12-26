@@ -1,6 +1,6 @@
 # Putt for Poverty
 
-A charity golf site. During one Event Week, players play rounds at their own clubs, buy a credit for each round, and submit their cards; the charity's admins check every round, rank players on their best one, and publish the results when the week is over. During the week two public leaderboards follow the approved rounds: one shows places without points, the other adds up points just for fun.
+A charity golf site. During one Event Week, players play rounds at their own clubs, buy a credit for each round, and submit their cards; the charity's admins check every round, rank players on their best one, and publish the results when the week is over. During the week two public leaderboards follow the approved rounds: one shows places without points, the other adds up points.
 
 ## Language
 
@@ -97,9 +97,9 @@ _Avoid_: leaderboard
 The public order of players by Best Round, showing places but never points. It decides the winner. Unverified players appear on it but can't be in the Published Results.
 _Avoid_: main board, standings
 
-**Fun Board**:
+**Points Race**:
 The public list of players by the points of all their Approved Rounds in the event added together. A player's points show to others only from their second Approved Round, because one round's points would be their Best Round. It decides nothing.
-_Avoid_: second leaderboard, total ranking
+_Avoid_: fun board, second leaderboard, total ranking
 
 **Move**:
 What a newly Approved Round changed for a player: the places climbed on the Leaderboard and who they passed. It is shown to them once.
