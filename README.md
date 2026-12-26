@@ -27,6 +27,7 @@ Prerequisites: Node.js. For the emulator tests you also need the Firebase CLI an
    - `VITE_STRIPE_PUBLISHABLE_KEY`
    - `FIREBASE_SERVICE_ACCOUNT_KEY`
    - `VITE_FIREBASE_VAPID_KEY`
+   - `RAPIDAPI_KEY` (optional): the UK Golf Course Data API, which finds a new course's scorecard. Without it, players enter new courses themselves. Server only; it also has to be set in Vercel.
 3. `npm run dev` starts the site and the API on one Express server.
 
 Local runs use the real Firebase project from [firebase-applet-config.json](firebase-applet-config.json), so be careful with test data.
@@ -46,11 +47,12 @@ Local runs use the real Firebase project from [firebase-applet-config.json](fire
 - **One-off clean-ups for the Event Week:** each does a dry run first; add `--apply` to make the change.
   - `npx tsx scripts/remove-home-locations.ts` deletes the home locations players gave before club postcodes.
   - `npx tsx scripts/remove-participant-scores.ts` deletes the old public scores.
+- **Filling the Course List:** `npx tsx scripts/import-api-courses.ts --near 52.4862,-1.8904 --radius 15 --max-requests 70` lists what it would look up; `--apply` does it, at 5 requests a minute. Run it again to carry on.
 
 ## Running the Event Week (admins)
 
 1. **Event Settings:** set the start and end dates. Players can submit rounds until 48 hours after the last day.
-2. **Courses:** check each course's pars and enter the men's (yellow) and women's (red) tees. A tee needs a stroke index, slope and course rating. Rounds on a course that isn't ready can't be scored.
+2. **Courses:** most new courses fill themselves in from the course API, which has 200 requests a month (what's left is shown there). Compare those with a real scorecard and press **Looks right**. For the rest, check the pars and enter the men's (yellow) and women's (red) tees. A tee needs a stroke index, slope and course rating. Rounds on a course that isn't ready can't be scored.
 3. **Event Week → Players & clubs:** verify players' CDH numbers and My England Golf screenshots.
 4. **Event Week → Approval queue:** approve or reject rounds. Flagged rounds come first.
 5. **Event Week → Publish results:** once the week and the 48-hour Grace Period are over, publish. You can publish again or unpublish.

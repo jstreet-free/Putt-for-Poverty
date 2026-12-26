@@ -14,7 +14,7 @@ export interface CourseDoc {
   holes: 9 | 18;
   pars: number[];        // one per hole, always complete; the men's (yellow tee) pars
   checked: boolean;      // an admin has confirmed the pars
-  source: 'map' | 'typed';
+  source: 'map' | 'typed' | 'api';
   postcode?: string;
   tees?: CourseTees;     // stroke index, slope and course rating per Tee (tees.ts)
   // Copied from a scorecard by a player, waiting for an admin to check it.
@@ -24,7 +24,9 @@ export interface CourseDoc {
   addedBy: string;
   addedByName: string;
   createdAt: string;
-  checkedBy?: string;
+  checkedBy?: string;     // an admin's uid, or 'api' until a person has looked
+  // What the course API says, when it disagrees with an Unchecked Course.
+  apiVersion?: { pars: number[]; tees: CourseTees };
   checkedAt?: string;
 }
 

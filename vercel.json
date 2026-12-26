@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/courses.ts": {
+      "includeFiles": "public/uk-*.json"
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

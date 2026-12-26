@@ -43,15 +43,19 @@ A set of holes where a round is actually played, with a par and Stroke Index for
 _Avoid_: court, club, field
 
 **Course List**:
-The courses the charity has saved, each checked or added by an admin. A course found from the map is added here once instead of being looked up again.
+The courses rounds are scored from. Each is added once, by an admin, a player or the Course API, and never looked up again on a visit.
 _Avoid_: course database, club list
 
 **Course Directory**:
-Every named golf course in the UK, with its town and area, so a player can find theirs by searching. Where the map knows a course's pars and Stroke Index they are filled in as a starting point, to be checked against the scorecard. Picking one adds it to the Course List as an Unchecked Course; it never scores a round itself.
+Every named golf course in the UK, with its town and area, so a player can find theirs by searching. Where the map knows a course's pars and Stroke Index they are filled in as a starting point, to be checked against the scorecard. Picking one adds it to the Course List, from the Course API if it can; it never scores a round itself.
 _Avoid_: course database, UK list
 
+**Course API**:
+The outside service that gives a new course's scorecard, once. Rounds on a course it gave can score straight away, and an admin looks at it afterwards. It never changes anything an admin has checked, and anything unclear in it counts as not found.
+_Avoid_: golf database, live lookup
+
 **Unchecked Course**:
-A course a player added to the Course List whose pars an admin hasn't confirmed yet.
+A course a player added to the Course List whose pars neither an admin nor the Course API has confirmed yet.
 
 **Event-Ready Course**:
 A checked 18-hole course with both Tees complete. A round gets Stableford Points once the course is checked and the Tee it was played from is complete.

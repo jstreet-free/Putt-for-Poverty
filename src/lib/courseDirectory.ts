@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { distanceM } from './courseMath';
+import { FILLER, normalise, words } from './courseNames';
+
+export { normalise } from './courseNames';
 
 // The UK Course Directory: every named golf course in the UK, from
 // OpenStreetMap, shipped as a static file (public/uk-golf-courses.json, built
@@ -37,24 +40,6 @@ export function parseDirectory(json: any): DirectoryCourse[] {
 // "Town, Area" for telling apart courses with the same name.
 export function placeLabel(c: Pick<DirectoryCourse, 'town' | 'area'>): string {
   return [c.town, c.area].filter(Boolean).join(', ');
-}
-
-// Words a player may or may not type: "Belfry golf club" should still find
-// "The Belfry". They count only when the query has nothing else.
-const FILLER = new Set(['golf', 'club', 'course', 'gc', 'the', 'and', 'of', 'links', 'clwb', 'golff', 'cwrs']);
-
-export function normalise(text: string): string {
-  return text
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/['’.]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-function words(text: string): string[] {
-  return normalise(text).split(' ').filter(Boolean);
 }
 
 export interface Searchable {

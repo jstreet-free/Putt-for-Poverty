@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Camera, CheckCircle, Loader2, Send, Smartphone } from 'lucide-react';
 import { EventSettings, Round } from '../../types';
-import { useCourses } from '../../lib/courses';
+import { useCourses, useTeeLookup } from '../../lib/courses';
 import { CoursePicker, UncheckedBadge } from '../lobby/CoursePanels';
 import { HoleByHole } from './HoleByHole';
 import { HoleEntry, PICKED_UP, RoundDraft, detailsAsTee, emptyHoles, strokesOf } from '../../lib/draft';
@@ -11,7 +11,7 @@ import { MAX_HOLE_STROKES, eventWindow, submissionWindowError, validateMarkerNam
 import { loadCourseHoles } from '../../lib/courseHoles';
 import { isValidCdhNumber } from '../../lib/profile';
 import { scoreRound } from '../../lib/eventScoring';
-import { MAX_SLOPE, MIN_SLOPE, TEE_LABEL, sum, teeForGender, teePars, validateTee } from '../../lib/tees';
+import { MAX_SLOPE, MIN_SLOPE, TEE_LABEL, TeeData, sum, teeForGender, teePars, validateTee } from '../../lib/tees';
 import { formatDay } from '../../lib/roundsMap';
 import { localDay, resubmitRound, submitRound, todayLocal, uploadRoundImage, useMyCheckIns } from '../../lib/roundsService';
 
@@ -61,6 +61,7 @@ function Steps({ uid, userDoc, settings, credits, fixing, onClose, onSent, draft
   const pars = course ? teePars(course, tee) : null;
   const handicap = fixing?.handicapOverride ?? fixing?.handicapIndex ?? userDoc?.handicap ?? 0;
   const needsDetails = !!course && validateTee(course.tees?.[tee], course) !== null && !course.suggestedTees?.[tee];
+  const lookup = useTeeLookup(course, tee);
 
   const steps: StepId[] = ['course', 'scores', ...(needsDetails ? ['details' as const] : []), 'proof', 'send'];
   const at = Math.min(draft.step, steps.length - 1);
@@ -202,7 +203,7 @@ function Steps({ uid, userDoc, settings, credits, fixing, onClose, onSent, draft
             {course ? (
               <div className="flex items-center justify-between gap-3 bg-emerald-50 border-2 border-emerald-100 rounded-xl p-4">
                 <div className="min-w-0">
-                  <p className="font-black text-slate-900 flex items-center gap-1.5"><span className="truncate">{course.name}</span> {!course.checked && <UncheckedBadge />}</p>
+                  <p className="font-black text-slate-900 flex flex-wrap items-center gap-x-1.5"><span>{course.name}</span> {!course.checked && <UncheckedBadge />}</p>
                   <p className="text-sm font-medium text-slate-600">{TEE_LABEL[tee]}, par {sum(pars!)}</p>
                 </div>
                 <button type="button" onClick={() => update({ courseId: null })} className="text-sm font-black text-emerald-800 underline shrink-0 py-2">Change</button>
@@ -231,8 +232,13 @@ function Steps({ uid, userDoc, settings, credits, fixing, onClose, onSent, draft
         </div>
       )}
 
+      {step === 'details' && course && lookup.looking && (
+        <p role="status" className="flex items-center gap-2 text-sm font-bold text-emerald-800"><Loader2 size={16} className="animate-spin" /> Finding your course...</p>
+      )}
       {step === 'details' && course && (
         <CourseDetails
+          key={course.id}
+          known={lookup.prefill?.tees?.[tee]}
           courseId={course.id}
           womens={tee === 'women'}
           teeName={TEE_LABEL[tee].toLowerCase()}
@@ -370,23 +376,33 @@ function WholeCard({ strokes, pars, onChange }: { strokes: HoleEntry[]; pars: nu
 
 // The numbers printed on the scorecard that this course still needs. Never
 // required: it only lets the player's points come sooner.
-function CourseDetails({ courseId, womens, teeName, pars, value, complete, onChange }: {
-  courseId: string; womens: boolean; teeName: string; pars: number[]; value: RoundDraft['details']; complete: boolean; onChange: (d: RoundDraft['details']) => void;
+function CourseDetails({ known, courseId, womens, teeName, pars, value, complete, onChange }: {
+  known?: TeeData; courseId: string; womens: boolean; teeName: string; pars: number[]; value: RoundDraft['details']; complete: boolean; onChange: (d: RoundDraft['details']) => void;
 }) {
   const [fromMap, setFromMap] = useState(false);
+  const latest = useRef(value);
+  latest.current = value;
   useEffect(() => {
     if (value.strokeIndex.some((s) => s)) return;
     let live = true;
     loadCourseHoles().then((all) => {
       const known = all.find((h) => h.id === courseId);
       const si = womens ? known?.womenSi : known?.menSi;
-      if (!live || !si) return;
+      if (!live || !si || latest.current.strokeIndex.some((s) => s)) return;
       setFromMap(true);
-      onChange({ ...value, strokeIndex: si.map(String) });
+      onChange({ ...latest.current, strokeIndex: si.map(String) });
     }).catch(() => {}); // it can still be typed
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courseId]);
+
+  // What the course API had, though not surely enough to use by itself.
+  useEffect(() => {
+    if (!known || value.slope || value.courseRating) return;
+    setFromMap(true);
+    onChange({ slope: String(known.slope), courseRating: String(known.courseRating), strokeIndex: known.strokeIndex.map(String) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [known]);
 
   const problem = !complete && value.slope && value.courseRating && value.strokeIndex.every((s) => s)
     ? validateTee({ slope: Number(value.slope), courseRating: Number(value.courseRating), strokeIndex: value.strokeIndex.map(Number) }, { holes: 18, pars })
@@ -409,7 +425,7 @@ function CourseDetails({ courseId, womens, teeName, pars, value, complete, onCha
       </div>
       <div className="space-y-2">
         <span className={labelText}>Stroke index (1 is the hardest hole)</span>
-        {fromMap && <p className="text-sm text-amber-800 font-medium">Filled in from the map. Please check it against your card.</p>}
+        {fromMap && <p className="text-sm text-amber-800 font-medium">Filled in for you. Please check it against your card.</p>}
         <div className="grid grid-cols-6 sm:grid-cols-9 gap-1.5">
           {value.strokeIndex.map((s, i) => (
             <label key={i} className="bg-slate-50 border-2 border-slate-200 rounded-lg p-1 text-center focus-within:border-emerald-500">
