@@ -284,6 +284,18 @@ test('an admin CAN check and edit a course (control)', async () => {
   await assertFails(updateDoc(doc(asAdmin, 'courses/c1'), { pars: [4, 4] })); // pars must match the holes
 });
 
+test("the course API's saved answers are the server's: admins read, nobody writes", async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'courseApi/usage'), { used: 3, remaining: 197 });
+    await setDoc(doc(db, 'users/boss'), { uid: 'boss', role: 'admin' });
+  });
+  const asAdmin = testEnv.authenticatedContext('boss').firestore(), asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
+  await assertSucceeds(getDoc(doc(asAdmin, 'courseApi/usage')));
+  await assertFails(setDoc(doc(asAdmin, 'courseApi/usage'), { remaining: 9999 }));
+  await assertFails(getDoc(doc(asPlayer, 'courseApi/usage')));
+  await assertFails(setDoc(doc(asPlayer, 'courseApi/player-' + PLAYER), { count: 0 }));
+});
+
 test('a signed-in user CAN register their device for push (control)', async () => {
   const asPlayer = testEnv.authenticatedContext(PLAYER).firestore();
   await assertSucceeds(setDoc(doc(asPlayer, 'pushTokens/device-token'), {

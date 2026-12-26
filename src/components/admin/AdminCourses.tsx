@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { HeldUp, heldUpCourses } from '../../lib/heldUpRounds';
 import { Course, Round } from '../../types';
@@ -35,9 +35,11 @@ export function AdminCourses() {
   const card = (c: Course) => <CourseCard key={c.id} course={c} held={held.get(c.id)} played={played.get(c.id) ?? 0} rounds={rounds} />;
   const urgent = courses.filter((c) => held.has(c.id)).sort((a, b) => held.get(b.id)!.rounds - held.get(a.id)!.rounds);
   const [adding, setAdding] = useState(false);
+  const unseen = courses.filter((c) => c.checked && c.checkedBy === 'api' && !held.has(c.id));
+  const seen = (c: Course) => c.checkedBy !== 'api';
   const unchecked = courses.filter((c) => !c.checked && !held.has(c.id));
-  const needsTees = courses.filter((c) => c.checked && !eventReadiness(c).ready && !held.has(c.id));
-  const ready = courses.filter((c) => eventReadiness(c).ready);
+  const needsTees = courses.filter((c) => c.checked && seen(c) && !eventReadiness(c).ready && !held.has(c.id));
+  const ready = courses.filter((c) => seen(c) && eventReadiness(c).ready);
 
   return (
     <div className="space-y-6">
@@ -47,6 +49,7 @@ export function AdminCourses() {
           <p className="text-sm text-slate-500 font-medium">
             Every round is scored from here. Enter both sets of tees from the club's scorecard, and check the courses players add.
           </p>
+          <ApiUsage />
         </div>
         {!adding && (
           <button onClick={() => setAdding(true)} className="shrink-0 flex items-center gap-1.5 bg-emerald-600 text-white px-4 py-2.5 rounded-xl font-black text-xs uppercase hover:bg-emerald-700">
@@ -70,6 +73,13 @@ export function AdminCourses() {
           {unchecked.map(card)}
         </section>
       )}
+      {unseen.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-black text-blue-700">From the course API, not looked at yet ({unseen.length})</h3>
+          <p className="text-sm font-medium text-slate-500">Rounds here already get points. Compare the numbers with a real scorecard when you can.</p>
+          {unseen.map(card)}
+        </section>
+      )}
       {needsTees.length > 0 && (
         <section className="space-y-2">
           <h3 className="text-xs font-black text-orange-600 uppercase tracking-widest">Checked, needs tee details ({needsTees.length})</h3>
@@ -82,6 +92,24 @@ export function AdminCourses() {
         {ready.map(card)}
       </section>
     </div>
+  );
+}
+
+// Requests to the course API this month (api/_lib/courseLookup.ts).
+function ApiUsage() {
+  const [usage, setUsage] = useState<{ used: number; remaining: number; resetAt?: number | null } | null>(null);
+  useEffect(() => onSnapshot(doc(db, 'courseApi', 'usage'), (snap) => {
+    const d = snap.data();
+    setUsage(d ? { used: d.used ?? 0, remaining: d.remaining ?? 0, resetAt: d.resetAt } : null);
+  }, () => setUsage(null)), []);
+  if (!usage) return null;
+  const renewed = !!usage.resetAt && usage.resetAt <= Date.now();
+  return (
+    <p className="text-sm text-slate-500 font-medium">
+      {renewed ? 'Course API: a new month of lookups has started.' : `Course API: ${usage.used} requests used this month, ${usage.remaining} left`}
+      {!renewed && usage.resetAt && `, more from ${new Date(usage.resetAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`}
+      {!renewed && '.'}
+    </p>
   );
 }
 
@@ -105,6 +133,14 @@ function CourseCard({ course, held, played, rounds }: { course: Course; held?: H
     });
     setEditing(true);
   };
+  const api = course.checked ? undefined : course.apiVersion;
+  const useApi = () => {
+    setPars([...api!.pars]);
+    setTees({ men: teeDraft(api!.tees.men, api!.pars), women: teeDraft(api!.tees.women, api!.pars) });
+    setEditing(true);
+  };
+  const fromApi = course.checked && course.checkedBy === 'api';
+  const cardPhoto = fromApi ? rounds.find((r) => r.courseId === course.id && r.cardPhotoUrl)?.cardPhotoUrl : undefined;
   const [busy, setBusy] = useState(false);
   const readiness = eventReadiness(course);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +214,7 @@ function CourseCard({ course, held, played, rounds }: { course: Course; held?: H
             )}
           </div>
           <div className="text-[10px] font-bold text-slate-400 uppercase">
-            {course.holes} holes · par {sumPars(course.pars)} · {course.source === 'map' ? 'from the map' : 'typed in'} by {course.addedByName}
+            {course.holes} holes · par {sumPars(course.pars)} · {course.source === 'api' ? 'from the course API' : `${course.source === 'map' ? 'from the map' : 'typed in'} by ${course.addedByName}`}
             {course.postcode && ` · ${course.postcode}`}
             {course.lat === undefined && ' · no location (add a postcode)'}
           </div>
@@ -216,6 +252,38 @@ function CourseCard({ course, held, played, rounds }: { course: Course; held?: H
         <p className="text-sm font-bold text-rose-800 bg-rose-50 rounded-xl px-3 py-2">
           {held.rounds} round{held.rounds === 1 ? '' : 's'} can't get points until {course.checked ? '' : 'the pars are checked and '}the details for the {held.tees.map((t) => TEE_LABEL[t].toLowerCase()).join(' and ')} are filled in.
         </p>
+      )}
+      {fromApi && !editing && (
+        <div className="bg-blue-50 rounded-xl px-3 py-2.5 flex flex-wrap items-center gap-3 text-sm font-bold text-blue-900">
+          <span>Checked by the course API only.</span>
+          {cardPhoto && <a href={cardPhoto} target="_blank" rel="noreferrer" className="underline">See a player's card photo</a>}
+          <button type="button" onClick={() => run(() => updateCourse(course.id, { checked: true }))} disabled={busy}
+            className="flex items-center gap-1.5 bg-blue-600 text-white px-3 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50">
+            <CheckCircle size={14} /> Looks right
+          </button>
+        </div>
+      )}
+      {api && !editing && (
+        <div className="bg-amber-50 rounded-xl px-3 py-2.5 space-y-2 text-sm font-bold text-amber-950">
+          <p>The course API doesn't agree with this course. Compare both with a real scorecard.</p>
+          <div className="overflow-x-auto">
+            <table className="text-center tabular-nums">
+              <thead><tr><th className="text-left pr-3">Hole</th>{api.pars.map((_, i) => <th key={i} className="px-1.5 font-medium">{i + 1}</th>)}<th className="pl-3">Par</th></tr></thead>
+              <tbody>
+                {([['Here', course.pars], ['Course API', api.pars]] as const).map(([who, values]) => (
+                  <tr key={who}>
+                    <th className="text-left pr-3 whitespace-nowrap">{who}</th>
+                    {values.map((p, i) => <td key={i} className={`px-1.5 ${course.pars[i] !== api.pars[i] ? 'bg-amber-300 rounded' : 'font-medium'}`}>{p}</td>)}
+                    <td className="pl-3">{sumPars([...values])}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button type="button" onClick={useApi} className="flex items-center gap-1.5 bg-amber-900 text-white px-3 py-2 rounded-lg hover:bg-amber-950">
+            <ClipboardList size={14} /> Fill in the API's version to check
+          </button>
+        </div>
       )}
       {suggested.length > 0 && !editing && (
         <div className="bg-blue-50 rounded-xl px-3 py-2.5 space-y-2 text-sm font-bold text-blue-900">

@@ -1,7 +1,8 @@
-import { verifyCaller } from './_lib/auth.js';
+import { VerifiedCaller, verifyCaller } from './_lib/auth.js';
 import { db, isAdminCaller } from './_lib/admin.js';
 import { findMapCoursesNear } from './_lib/courseMap.js';
 import { CourseDoc, parseNewCourse } from './_lib/courses.js';
+import { Deps, lookupCourse } from './_lib/courseLookup.js';
 import { HttpError, sendError } from './_lib/http.js';
 
 // The Course List's server side. POST { action, ... }:
@@ -13,6 +14,12 @@ import { HttpError, sendError } from './_lib/http.js';
 //                         player it is an Unchecked Course, usable at once;
 //                         from an admin it is checked. A map course already
 //                         in the list is returned rather than added twice.
+//
+//   'lookup' { courseId, tee?, choice? }
+//                         finds a course's scorecard in the course API and
+//                         saves it to the list, once (_lib/courseLookup.ts).
+//                         Only ids are taken from the request; names and
+//                         places come from our own data.
 //
 //   'delete' { courseId }  admin only. Refused while any round was played there:
 //                         without its course a round has no points.
@@ -74,15 +81,28 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json(result);
     }
 
+    if (body.action === 'lookup') {
+      return res.status(200).json(await lookup(caller, body));
+    }
+
     if (body.action === 'delete') {
       if (!(await isAdminCaller(caller))) throw new HttpError(403, 'Only an admin can do that.');
       return res.status(200).json(await deleteCourse(body.courseId));
     }
 
-    throw new HttpError(400, "action must be 'near', 'add' or 'delete'.");
+    throw new HttpError(400, "action must be 'near', 'add', 'lookup' or 'delete'.");
   } catch (err) {
     sendError(res, err);
   }
+}
+
+// Exported for test/courseLookup.emulator.ts.
+export async function lookup(caller: VerifiedCaller, body: any, deps?: Deps) {
+  const admin = await isAdminCaller(caller);
+  if (!admin && !(await db.collection('participants').doc(caller.uid).get()).exists) {
+    throw new HttpError(403, 'Only registered players can look up a course.');
+  }
+  return lookupCourse(admin ? null : caller.uid, body, deps);
 }
 
 // Exported for test/rounds.emulator.ts. Reads the course's rounds in the same

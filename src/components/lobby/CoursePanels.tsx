@@ -3,7 +3,7 @@ import { Course, CourseRef, Lobby, LobbyMember } from '../../types';
 import { DEFAULT_PAR, sumPars } from '../../lib/lobbyScoring';
 import {
   addCourse, AT_COURSE_M, distanceM, findMapCoursesNear, formatDistance, getCurrentPosition,
-  lobbyCourse, MapCourse, mapCourseShape, memberCourse, parsForLobby, useCourses,
+  CoursePrefill, lobbyCourse, lookupCourse, MapCourse, mapCourseShape, memberCourse, parsForLobby, useCourses,
 } from '../../lib/courses';
 import { setCourseForEveryone, setEventCourse, setPlayerCourse } from '../../lib/lobbyService';
 import { ParEditor } from './ParEditor';
@@ -98,6 +98,8 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
   const [locError, setLocError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [start, setStart] = useState<DirectoryCourse | null>(null);
+  const [finding, setFinding] = useState<DirectoryCourse | null>(null);
+  const [prefill, setPrefill] = useState<CoursePrefill | undefined>();
   const directory = useCourseDirectory();
 
   const nearMe = async () => {
@@ -124,7 +126,18 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
   }, [directory.courses, courses, query, here, eventWeek]);
   const searching = query.trim().length >= 2 || here !== null;
 
-  const closeForm = () => { setAdding(false); setStart(null); };
+  const closeForm = () => { setAdding(false); setStart(null); setPrefill(undefined); };
+
+  if (finding) {
+    return (
+      <FindCourse
+        course={finding}
+        onFound={(course) => { setFinding(null); onPick(course); }}
+        onEnter={(known) => { setPrefill(known); setStart(finding); setFinding(null); setAdding(true); }}
+        onCancel={() => setFinding(null)}
+      />
+    );
+  }
 
   if (adding) {
     return (
@@ -132,6 +145,7 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
         defaultHoles={holes}
         eventWeek={eventWeek}
         start={start ?? undefined}
+        prefill={prefill}
         onCancel={closeForm}
         onAdded={(course) => { closeForm(); onPick(course); }}
       />
@@ -179,7 +193,7 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
         <div className="space-y-1.5">
           <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1 pt-1">More UK courses</div>
           {more.map(({ course, distance }) => (
-            <DirectoryRow key={course.id} course={course} distance={distance} onPick={() => { setStart(course); setAdding(true); }} />
+            <DirectoryRow key={course.id} course={course} distance={distance} onPick={() => { if (holes === 18 && !course.short) setFinding(course); else { setStart(course); setAdding(true); } }} />
           ))}
           <p className="text-[9px] font-medium text-slate-300 pl-1">Course names {DIRECTORY_CREDIT}</p>
         </div>
@@ -195,6 +209,68 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
   );
 }
 
+// A course picked from the directory: its scorecard is looked up and saved, so
+// there's usually nothing to type. If it can't be found, or takes too long,
+// the player enters it from their scorecard instead.
+function FindCourse({ course, onFound, onEnter, onCancel }: {
+  course: DirectoryCourse; onFound: (course: Course) => void; onEnter: (prefill?: CoursePrefill) => void; onCancel: () => void;
+}) {
+  const { byId } = useCourses();
+  const [choice, setChoice] = useState<string | undefined>();
+  const [options, setOptions] = useState<{ id: string; name: string }[] | null>(null);
+  const [foundId, setFoundId] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    const timer = setTimeout(() => setSlow(true), 6000);
+    return () => clearTimeout(timer);
+  }, [choice]);
+
+  useEffect(() => {
+    let live = true;
+    lookupCourse(course.id, choice ? { choice } : {}, () => live).then((r) => {
+      if (!live) return;
+      if (r.status === 'found') setFoundId(r.id);
+      else if (r.status === 'choose') setOptions(r.courses);
+      else onEnter(r.prefill);
+    });
+    return () => { live = false; };
+    // Once per course, and again for the one chosen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [course.id, choice]);
+
+  // It arrives through the live Course List.
+  const found = foundId ? byId.get(foundId) : undefined;
+  useEffect(() => {
+    if (found) onFound(found);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found]);
+
+  return (
+    <div className="bg-white border-2 border-emerald-100 rounded-2xl p-4 space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-black text-slate-900">{course.name}</p>
+          <p className="text-sm font-medium text-slate-500">{placeLabel(course) || 'UK'}</p>
+        </div>
+        <button type="button" onClick={onCancel} aria-label="Choose another course" className="shrink-0 p-1 text-slate-400 hover:text-slate-700"><X size={18} /></button>
+      </div>
+      {options && !choice ? (
+        <div className="space-y-2">
+          <p className="text-sm font-bold text-slate-700">This club has more than one course. Which did you play?</p>
+          {options.map((o) => (
+            <button key={o.id} type="button" onClick={() => setChoice(o.id)}
+              className="w-full text-left p-3 rounded-xl border-2 border-slate-200 font-black text-slate-900 hover:border-emerald-400">{o.name}</button>
+          ))}
+        </div>
+      ) : (
+        <p role="status" className="flex items-center gap-2 text-sm font-bold text-emerald-800"><Loader2 size={16} className="shrink-0 animate-spin" /> {slow ? 'Still looking. This can take up to a minute.' : 'Finding your course...'}</p>
+      )}
+      <button type="button" onClick={() => onEnter()} className="text-sm font-bold text-slate-600 underline underline-offset-2 hover:text-slate-900">Enter it from my scorecard instead</button>
+    </div>
+  );
+}
+
 // Adds a course to the list: found on the map (its par filled in where the
 // map has it) or typed in. From a player it's an Unchecked Course, usable
 // straight away.
@@ -202,23 +278,24 @@ export function CoursePicker({ holes, selectedId, onPick, eventWeek = false }: {
 // With `start` (a course picked from the UK directory) the name and place
 // are filled in, and the map is asked once for that course's hole pars; a
 // club with several courses on the map offers each of them.
-export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = false, start }: {
+export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = false, start, prefill }: {
   defaultHoles: 9 | 18;
   onCancel: () => void;
   onAdded: (course: Course) => void;
   eventWeek?: boolean;
   start?: DirectoryCourse;
+  prefill?: CoursePrefill; // what the course API had, when it wasn't enough
 }) {
   const { byId } = useCourses();
-  const [mapStatus, setMapStatus] = useState<'idle' | 'working' | 'done' | 'error'>(start ? 'working' : 'idle');
+  const [mapStatus, setMapStatus] = useState<'idle' | 'working' | 'done' | 'error'>(start && !prefill?.pars ? 'working' : 'idle');
   const [mapCourses, setMapCourses] = useState<MapCourse[]>([]);
   const [mapError, setMapError] = useState<string | null>(null);
   const [name, setName] = useState(start?.name ?? '');
   const [holes, setHoles] = useState<9 | 18>(eventWeek ? 18 : start?.short ? 9 : defaultHoles);
   const [postcode, setPostcode] = useState(start?.postcode ?? '');
-  const [pars, setPars] = useState<number[]>(() => Array.from({ length: 18 }, () => DEFAULT_PAR));
+  const [pars, setPars] = useState<number[]>(() => prefill?.pars ?? Array.from({ length: 18 }, () => DEFAULT_PAR));
   const [fromMap, setFromMap] = useState<{ mapId: string; lat?: number; lng?: number; known: number; missing: number[] } | null>(
-    start ? { mapId: start.id, lat: start.lat, lng: start.lng, known: 0, missing: [] } : null,
+    start ? { mapId: start.id, lat: start.lat, lng: start.lng, known: prefill?.pars ? 18 : 0, missing: [] } : null,
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -235,7 +312,7 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
 
   // A directory course: its holes on the map, if anyone has mapped them.
   useEffect(() => {
-    if (!start) return;
+    if (!start || prefill?.pars) return;
     let live = true;
     // The holes shipped with the directory; the live map only if they're not there.
     loadCourseHoles()
@@ -408,7 +485,7 @@ export function AddCourseForm({ defaultHoles, onCancel, onAdded, eventWeek = fal
         </p>
       )}
       {fromMap && fromMap.known > 0 && fromMap.missing.length === 0 && (
-        <p className="text-xs font-bold text-emerald-700">Pars filled in from the map. Check them against your scorecard.</p>
+        <p className="text-xs font-bold text-emerald-700">Pars filled in for you. Check them against your scorecard.</p>
       )}
       <ParEditor holes={holes} value={pars.slice(0, holes)} onChange={(next) => setPars((prev) => [...next, ...prev.slice(next.length)])} />
       {error && <p className="text-xs font-bold text-rose-600">{error}</p>}
