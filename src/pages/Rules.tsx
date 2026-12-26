@@ -127,7 +127,7 @@ export function Rules() {
           It shows places only: nobody sees anyone's points until the results.
         </p>
         <p>
-          The <Link to="/leaderboard?show=fun" className="text-blue-700 font-bold underline">Just for fun</Link> board adds up the points from all your approved rounds.
+          The <Link to="/leaderboard?show=points" className="text-blue-700 font-bold underline">Points Race</Link> adds up the points from all your approved rounds.
           Others see your total from your second approved round. You always see your own.
         </p>
         <p>

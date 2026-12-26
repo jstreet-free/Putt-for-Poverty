@@ -36,8 +36,8 @@ export function unseenMove(p: Progress | null): Move | null {
   return p?.move && p.move.at !== p.seenAt ? p.move : null;
 }
 
-// How many more points pass the next player up the Fun Board, or null when
-// nobody is above. Only the Fun Board: on the main one it would give away
+// How many more points pass the next player up the Points Race, or null when
+// nobody is above. Only the Points Race: on the main one it would give away
 // someone's best score.
 export function pointsToNext(fun: FunRow[], uid: string, myPoints: number): { points: number; name: string } | null {
   const above = fun

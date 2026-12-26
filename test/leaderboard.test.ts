@@ -33,7 +33,7 @@ test('the main board carries places and no points at all', () => {
   assert.deepEqual(Object.keys(boards.main[0]).sort(), ['golfClub', 'name', 'position', 'userId', 'verified']);
 });
 
-test('the fun board adds rounds up, and hides points and place until the second round', () => {
+test('the Points Race adds rounds up, and hides points and place until the second round', () => {
   const { boards } = build([round('a', 40), round('b', 30), round('b', 32)], people('a', 'b'));
   assert.deepEqual(boards.fun.map((r) => [r.userId, r.rounds, r.points, r.position]), [['b', 2, 62, 1], ['a', 1, null, null]]);
   assert.ok(!JSON.stringify(boards).includes('40')); // a's best score isn't anywhere public
@@ -62,7 +62,7 @@ test('a move says who was passed, from which place to which', () => {
   assert.equal(second.progress.get('a')?.move, undefined); // being passed isn't a move
 });
 
-test('a round that changes no place still shows the fun total climbing', () => {
+test('a round that changes no place still shows the Points Race total climbing', () => {
   const players = people('a', 'b');
   const old = [round('a', 41), round('b', 38)];
   const first = build(old, players);
@@ -122,7 +122,7 @@ test('badges: earned from approved rounds, kept across events', () => {
   assert.ok(!progress.get('a')!.move!.badges.includes('first-round')); // already had it
 });
 
-test('points to pass the next player on the fun board', () => {
+test('points to pass the next player on the Points Race', () => {
   const fun = [
     { userId: 'a', name: 'A', golfClub: '', rounds: 3, points: 100, position: 1 },
     { userId: 'b', name: 'B', golfClub: '', rounds: 2, points: 70, position: 2 },
