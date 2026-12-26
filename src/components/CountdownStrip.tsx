@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, FlaskConical, X } from 'lucide-react';
 import { useEventSettings, useNow } from '../lib/eventPromo';
@@ -6,10 +6,8 @@ import { countdownParts, eventTimeline, showTiles } from '../lib/eventStage';
 
 // A slim line under the navbar on public pages: where the Event Week is and
 // a link to act on it. Home has the full countdown instead, and admin pages
-// don't need it. Closing it hides it until tomorrow.
-
-const DISMISS_KEY = 'pfp-strip-dismissed';
-const today = () => new Date().toISOString().slice(0, 10);
+// don't need it. Closing it hides it only on the page you're on: it comes
+// back on the next page, and after a reload.
 
 function short(ms: number): string {
   const p = countdownParts(ms, 0);
@@ -22,11 +20,10 @@ export function CountdownStrip() {
   const { pathname } = useLocation();
   const { settings, testing, loading } = useEventSettings();
   const now = useNow();
-  const [dismissed, setDismissed] = useState(() => {
-    try { return localStorage.getItem(DISMISS_KEY) === today(); } catch { return false; }
-  });
+  const [closedOn, setClosedOn] = useState<string | null>(null);
+  useEffect(() => setClosedOn(null), [pathname]);
 
-  if (loading || dismissed || pathname === '/' || pathname.startsWith('/admin')) return null;
+  if (loading || closedOn === pathname || pathname === '/' || pathname.startsWith('/admin')) return null;
   const t = eventTimeline(settings, now, !!settings.resultsPublishedAt);
   const left = t.target ? t.target - now : 0;
 
@@ -40,11 +37,6 @@ export function CountdownStrip() {
   }[t.stage];
   if (!content) return null;
 
-  const dismiss = () => {
-    try { localStorage.setItem(DISMISS_KEY, today()); } catch { /* private mode */ }
-    setDismissed(true);
-  };
-
   return (
     <div className="-mx-4 md:mx-0 bg-gradient-to-r from-emerald-700 via-emerald-600 to-emerald-700 text-white">
       <div className="max-w-7xl mx-auto px-4 py-2 flex items-center gap-3 text-sm">
@@ -57,7 +49,7 @@ export function CountdownStrip() {
         <Link to={content.to} className="shrink-0 inline-flex items-center gap-1 bg-white text-emerald-800 font-black text-xs uppercase px-3 py-1 rounded-full hover:bg-emerald-50">
           {content.cta} <ArrowRight size={13} />
         </Link>
-        <button onClick={dismiss} className="shrink-0 p-1 rounded-full hover:bg-white/15" aria-label="Hide until tomorrow">
+        <button onClick={() => setClosedOn(pathname)} className="shrink-0 p-1 rounded-full hover:bg-white/15" aria-label="Hide on this page">
           <X size={15} />
         </button>
       </div>
