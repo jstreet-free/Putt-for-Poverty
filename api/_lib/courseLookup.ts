@@ -125,13 +125,17 @@ async function optionsOf(t: Target, saved: Saved, ref: DocumentReference, ask: A
   return { ...found, several: found.several || t.several };
 }
 
-async function cardOf(apiId: string, saved: Saved, ref: DocumentReference, ask: Ask): Promise<{ sure: Scorecard | null; prefill: Prefill }> {
-  if (!saved.cards?.[apiId]) {
-    const course = parseCourse(await ask(`/courses/${encodeURIComponent(apiId)}`)) ?? { id: apiId, name: '', holes: null, tees: [] };
-    saved.cards = { ...saved.cards, [apiId]: course };
-    await ref.set({ cards: { [apiId]: course } }, { merge: true });
+async function cardOf(apiIds: string[], saved: Saved, ref: DocumentReference, ask: Ask): Promise<{ sure: Scorecard | null; prefill: Prefill }> {
+  const listings: ApiCourse[] = [];
+  for (const apiId of apiIds) {
+    if (!saved.cards?.[apiId]) {
+      const course = parseCourse(await ask(`/courses/${encodeURIComponent(apiId)}`)) ?? { id: apiId, name: '', holes: null, tees: [] };
+      saved.cards = { ...saved.cards, [apiId]: course };
+      await ref.set({ cards: { [apiId]: course } }, { merge: true });
+    }
+    listings.push(saved.cards[apiId]);
   }
-  return readScorecard(saved.cards[apiId]);
+  return readScorecard(...listings);
 }
 
 // Runs `work` from what's saved. Only if that isn't enough does it take the
@@ -261,7 +265,7 @@ export async function lookupCourse(limited: string | null, body: any, deps: Deps
       else if (options.length > 0) return { status: 'choose', courses: options.map((o) => ({ id: partId(target, o), name: o.name })) };
       if (!option) return { status: 'form', reason: 'not-found' };
 
-      const { sure, prefill } = await cardOf(option.apiId, saved, ref, ask);
+      const { sure, prefill } = await cardOf(option.apiIds, saved, ref, ask);
       const form: LookupResult = { status: 'form', reason: 'not-found', ...(prefill.pars ? { prefill } : {}) };
       if (!sure) return form;
       const id = await saveScorecard(
@@ -350,7 +354,7 @@ export async function importCourses(opts: ImportOptions, apply: boolean, deps: D
         const { several, options } = await optionsOf(t, saved, r, ask);
         const out: { id: string; name: string; sure: Scorecard | null }[] = [];
         for (const o of options) {
-          out.push({ id: several ? partId(t, o) : t.key, name: several ? partName(t, o) : t.name, sure: (await cardOf(o.apiId, saved, r, ask)).sure });
+          out.push({ id: several ? partId(t, o) : t.key, name: several ? partName(t, o) : t.name, sure: (await cardOf(o.apiIds, saved, r, ask)).sure });
         }
         return out;
       }));

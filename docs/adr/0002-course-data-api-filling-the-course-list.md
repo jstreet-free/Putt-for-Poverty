@@ -6,7 +6,7 @@ The main rule of ADR 0001 stays: **rounds score only from the Course List.** The
 
 ## Consequences
 
-- A wrong scorecard is worse than none, so anything unclear counts as not found: two clubs that could match, a course listed twice with different Tees, "Winter Yellow" instead of "Yellow".
+- A wrong scorecard is worse than none, so anything unclear counts as not found: two clubs that could match, a course listed twice with different Tees (every listing is opened, and they must agree), "Winter Yellow" instead of "Yellow".
 - The API often doesn't say whether a red Tee is rated for women. Such a Tee only fills in a form; it never scores a round. Many courses will still need an admin for the women's red tees.
 - A course from the API scores straight away (`checkedBy: 'api'`), and an admin looks at it afterwards. The API never changes pars or a Tee an admin has checked.
 - The lookup shares `/api/courses`, because Vercel's free plan limits the number of functions. The function reads the Course Directory from disk, shipped by `includeFiles` in `vercel.json`, because importing JSON has crashed functions before.
