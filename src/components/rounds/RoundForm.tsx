@@ -68,6 +68,7 @@ function Steps({ uid, userDoc, settings, credits, fixing, onClose, onSent, draft
   const step = steps[at];
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [showPars, setShowPars] = useState(false);
   // Photos not uploaded yet (no signal when they were taken).
   const [files, setFiles] = useState<{ card: File | null; igolf: File | null }>({ card: null, igolf: null });
   const [uploading, setUploading] = useState<{ card: boolean; igolf: boolean }>({ card: false, igolf: false });
@@ -201,12 +202,18 @@ function Steps({ uid, userDoc, settings, credits, fixing, onClose, onSent, draft
           <div className="space-y-2">
             <span className={labelText}>Course</span>
             {course ? (
-              <div className="flex items-center justify-between gap-3 bg-emerald-50 border-2 border-emerald-100 rounded-xl p-4">
-                <div className="min-w-0">
-                  <p className="font-black text-slate-900 flex flex-wrap items-center gap-x-1.5"><span>{course.name}</span> {!course.checked && <UncheckedBadge />}</p>
-                  <p className="text-sm font-medium text-slate-600">{TEE_LABEL[tee]}, par {sum(pars!)}</p>
+              <div className="bg-emerald-50 border-2 border-emerald-100 rounded-xl p-4 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-black text-slate-900 flex flex-wrap items-center gap-x-1.5"><span>{course.name}</span> {!course.checked && <UncheckedBadge />}</p>
+                    <p className="text-sm font-medium text-slate-600">{TEE_LABEL[tee]}, par {sum(pars!)}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-4">
+                    <button type="button" aria-expanded={showPars} aria-label={showPars ? 'Hide the par of each hole' : 'View the par of each hole'} onClick={() => setShowPars(!showPars)} className="text-sm font-black text-emerald-800 underline py-2">{showPars ? 'Hide' : 'View'}</button>
+                    <button type="button" onClick={() => { setShowPars(false); update({ courseId: null }); }} className="text-sm font-black text-emerald-800 underline py-2">Change</button>
+                  </div>
                 </div>
-                <button type="button" onClick={() => update({ courseId: null })} className="text-sm font-black text-emerald-800 underline shrink-0 py-2">Change</button>
+                {showPars && <HolePars pars={pars!} />}
               </div>
             ) : draft.courseId && coursesLoading ? (
               <p className="text-sm font-bold text-slate-500">Loading the course...</p>
@@ -326,6 +333,29 @@ function Steps({ uid, userDoc, settings, credits, fixing, onClose, onSent, draft
           {!fixing && at > 0 && <> <button type="button" className="underline font-bold" onClick={() => { if (window.confirm('Clear this round and start again?')) { setFiles({ card: null, igolf: null }); startAgain(); } }}>Start again</button></>}
         </span>
       </p>
+    </div>
+  );
+}
+
+// The par of each hole, laid out like a scorecard's two nines.
+function HolePars({ pars }: { pars: number[] }) {
+  return (
+    <div className="space-y-3">
+      {[0, 9].map((from) => (
+        <div key={from} className="space-y-1">
+          <p className="text-sm font-bold text-slate-600">{from ? 'Back nine' : 'Front nine'}, par {sum(pars.slice(from, from + 9))}</p>
+          <ol className="grid grid-cols-9 gap-1 text-center tabular-nums">
+            {pars.slice(from, from + 9).map((par, i) => (
+              <li key={i} className="bg-white rounded-lg py-1.5">
+                <span className="sr-only">Hole {from + i + 1}, par {par}</span>
+                <span aria-hidden="true" className="block text-xs font-medium text-slate-500">{from + i + 1}</span>
+                <span aria-hidden="true" className="block text-lg leading-tight font-black text-slate-900">{par}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+      <p className="text-xs text-slate-500">Hole number on top, par below.</p>
     </div>
   );
 }
