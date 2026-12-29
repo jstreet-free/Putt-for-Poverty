@@ -96,8 +96,14 @@ test('a club with several courses offers a choice; a course listed twice is not 
   const c = (id: string, name: string, ...tees: ApiTee[]): ApiCourse => ({ id, name, holes: 18, tees });
   const two = courseOptions([c('a', 'The Belfry Brabazon', tee()), c('b', 'PGA National', tee()), { ...c('n', 'Short'), holes: 9 }], 'The Belfry', 'The Belfry');
   assert.deepEqual([two.several, two.options.map((o) => o.label)], [true, ['brabazon', 'pga national']]);
-  const unclear = courseOptions([c('a', 'Olton Golf Club', tee()), c('b', 'Olton', tee())], 'Olton Golf Club', 'Olton Golf Course');
-  assert.deepEqual([unclear.several, unclear.options], [false, []]);
+  const twice = courseOptions([c('a', 'Olton Golf Club', tee()), c('b', 'Olton', tee())], 'Olton Golf Club', 'Olton Golf Course');
+  assert.deepEqual([twice.several, twice.options.map((o) => o.apiIds)], [false, [['a', 'b']]]);
+  // Its listings count only where they agree.
+  const read = (...tees: ApiTee[]) => readScorecard(...tees.map((t, i) => c(String(i), 'Olton', t)));
+  assert.deepEqual(read(tee(), tee()).sure, readScorecard(c('a', 'Olton', tee())).sure);
+  assert.ok(read(tee(), tee()).sure);
+  assert.equal(read(tee(), tee({ slope: 99 })).sure, null);
+  assert.deepEqual(read(tee(), tee({}, PARS.map((p, i) => (i === 2 ? 4 : p)))), { sure: null, prefill: {} });
   assert.equal(labelOf('Edgbaston', 'Edgbaston Golf Club'), '');
 });
 

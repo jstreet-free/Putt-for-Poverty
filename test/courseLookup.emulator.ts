@@ -93,6 +93,18 @@ test('no yellow Tee: no third request, nothing saved', async () => {
   assert.equal(await get(`courses/${MOSELEY}`), undefined);
 });
 
+test('a course the API lists twice is saved only if both listings agree', async () => {
+  const listed = (second: any) => fakeApi({ courses: [{ id: 'a', name: 'Moseley Golf Club', holes: 18, tee_sets: [yellow, red] }, { id: 'b', name: 'Moseley', holes: 18, tee_sets: [second] }] });
+  const differs = listed({ ...yellow, slope_rating: 99 });
+  assert.equal((await lookupCourse('ann', { courseId: MOSELEY }, differs)).status, 'form');
+  assert.equal(await get(`courses/${MOSELEY}`), undefined);
+  await Promise.all([db.doc(`courseApi/lookup-${MOSELEY}`).delete(), db.doc('courseApi/usage').delete()]); // a new minute
+  const agrees = listed(yellow);
+  assert.deepEqual(await lookupCourse('ann', { courseId: MOSELEY }, agrees), { status: 'found', id: MOSELEY });
+  assert.deepEqual((await get(`courses/${MOSELEY}`))!.tees.men, MEN);
+  assert.equal(agrees.calls.length, 4);
+});
+
 test("a yellow Tee that isn't marked as the men's fills in the form instead", async () => {
   const api = fakeApi({ courses: [{ id: 'main', name: 'Main', holes: 18, tee_sets: [{ ...yellow, gender: null }] }] });
   const r: any = await lookupCourse('ann', { courseId: MOSELEY }, api);

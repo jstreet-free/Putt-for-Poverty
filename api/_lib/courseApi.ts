@@ -184,18 +184,19 @@ function teeOn(pars: number[], tees: ApiTee[]): TeeData | null {
 }
 
 // What a course from the API gives us: a scorecard sure enough to score
-// rounds with (men's yellow Tee complete), and what can fill in a form.
-export function readScorecard(course: ApiCourse): { sure: Scorecard | null; prefill: Prefill } {
-  if (course.holes !== 18) return { sure: null, prefill: {} };
+// rounds with (men's yellow Tee complete), and what can fill in a form. Given
+// several listings of one course, only what they agree on counts.
+export function readScorecard(...listings: ApiCourse[]): { sure: Scorecard | null; prefill: Prefill } {
+  const tees = listings.filter((c) => c.holes === 18).flatMap((c) => c.tees);
   const read = (sure: boolean): Prefill => {
-    const pars = agreed(teesFor(course.tees, 'men', sure).flatMap((t) => card(t)?.pars ? [card(t)!.pars] : []));
+    const pars = agreed(teesFor(tees, 'men', sure).flatMap((t) => card(t)?.pars ? [card(t)!.pars] : []));
     if (!pars) return {};
-    const tees: CourseTees = {};
+    const read: CourseTees = {};
     for (const key of ['men', 'women'] as const) {
-      const tee = teeOn(pars, teesFor(course.tees, key, sure));
-      if (tee && !(key === 'men' && tee.pars)) tees[key] = tee;
+      const tee = teeOn(pars, teesFor(tees, key, sure));
+      if (tee && !(key === 'men' && tee.pars)) read[key] = tee;
     }
-    return { pars, tees };
+    return { pars, tees: read };
   };
   const sure = read(true);
   const loose = read(false);
@@ -219,17 +220,17 @@ export function labelOf(courseName: string, ...clubNames: string[]): string {
   return normalise(courseName).split(' ').filter((w) => own.includes(w)).join(' ');
 }
 
-export interface Option { apiId: string; label: string; name: string }
+export interface Option { apiIds: string[]; label: string; name: string }
 
 // The 18-hole courses to pick from. `several` when the club has more than one
 // real course, so the player must say which. The same course listed twice is
-// one course, unless both listings have a yellow Tee: then it's unclear.
+// one course; readScorecard then checks that its listings agree.
 export function courseOptions(courses: ApiCourse[], clubName: string, courseName: string): { several: boolean; options: Option[] } {
   const full = courses.filter((c) => c.holes === 18).map((c) => ({ ...c, label: labelOf(c.name, clubName, courseName) }));
   const labels = [...new Set(full.map((c) => c.label))];
   const options = labels.flatMap((label) => {
     const usable = full.filter((c) => c.label === label && hasYellow(c));
-    return usable.length === 1 ? [{ apiId: usable[0].id, label, name: usable[0].name }] : [];
+    return usable.length > 0 ? [{ apiIds: usable.map((c) => c.id), label, name: usable[0].name }] : [];
   });
   return { several: labels.length > 1, options };
 }
