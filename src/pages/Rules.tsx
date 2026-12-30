@@ -37,6 +37,25 @@ export function Rules() {
         <p className="text-slate-500 font-medium text-lg">One charity week, played at real courses, scored fairly and checked by hand.</p>
       </div>
 
+      {/* What decides the winner */}
+      <Section icon={Trophy} tone="emerald" title="What decides the winner" kicker="The Leaderboard, not the Points Race">
+        <p>The final result comes from the <b>Leaderboard</b>: your <b>single best approved round</b>. The Points Race doesn't change who wins.</p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-emerald-700 text-white rounded-2xl p-6 space-y-2">
+            <p className="text-sm font-black text-emerald-50 flex items-center gap-1.5"><CheckCircle size={16} className="shrink-0" /> Decides the winner</p>
+            <h3 className="text-2xl font-black">Leaderboard</h3>
+            <p className="text-emerald-50">Ranks players by their best round. The top Verified player when the results are published wins.</p>
+            <Link to="/leaderboard?show=main" className="inline-block font-bold underline">See the Leaderboard</Link>
+          </div>
+          <div className="bg-slate-50 border-2 border-slate-200 rounded-2xl p-6 space-y-2">
+            <p className="text-sm font-black text-slate-600 flex items-center gap-1.5"><Flag size={16} className="shrink-0" /> Doesn't decide the winner</p>
+            <h3 className="text-2xl font-black text-slate-800">Points Race</h3>
+            <p>Adds up the points from all your rounds. Playing more moves you up here, but it doesn't count towards the final result.</p>
+            <Link to="/leaderboard?show=points" className="inline-block font-bold text-slate-800 underline">See the Points Race</Link>
+          </div>
+        </div>
+      </Section>
+
       {/* The Event Week */}
       <Section icon={Calendar} tone="emerald" title="The Event Week" kicker="When and how often">
         {week ? (
