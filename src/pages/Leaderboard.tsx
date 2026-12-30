@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { Flag, Search, ShieldCheck, Users } from 'lucide-react';
+import { Flag, Search, ShieldCheck, Trophy, Users } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { Participant, PublishedResults } from '../types';
 import { FunRow, MainRow, pointsToNext } from '../lib/board';
@@ -34,6 +34,15 @@ export function Leaderboard({ user, start = 'main' }: { user: FirebaseUser | nul
   return (
     <div className="max-w-3xl mx-auto px-4 py-10 space-y-6">
       <h1 className="text-4xl md:text-6xl font-black tracking-tight text-slate-900 text-center">THE <span className="text-emerald-600">LEADERBOARD</span></h1>
+      {tab !== 'results' && (
+        <div className="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-4 flex items-start gap-3">
+          <Trophy size={22} className="text-emerald-700 shrink-0 mt-0.5" />
+          <p className="text-slate-700 font-medium">
+            <b className="text-slate-900">The Leaderboard decides the winner, not the Points Race.</b>{' '}
+            Only your best round counts in the final result. <Link to="/rules" className="font-bold text-emerald-800 underline">See the rules</Link>
+          </p>
+        </div>
+      )}
       <div role="tablist" aria-label="Leaderboards" className="flex gap-1 bg-slate-200/70 rounded-2xl p-1">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setParams({ show: t.id }, { replace: true })}
